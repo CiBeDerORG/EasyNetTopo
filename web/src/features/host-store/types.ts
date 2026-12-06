@@ -66,6 +66,7 @@ export type CatalogSource = {
   updated_at?: string
 }
 export type CatalogApp = {
+  sort_order?: number
   native_install?: 'macos_homebrew'
   catalog_only?: boolean
   icon_url?: string

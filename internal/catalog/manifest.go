@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"path"
 	"regexp"
 	"strings"
@@ -16,15 +17,16 @@ var appID = regexp.MustCompile("^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 var safeFile = regexp.MustCompile("^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")
 
 type catalogMetadata struct {
-	CatalogOnly   bool   `yaml:"catalog_only"`
-	NativeInstall string `yaml:"native_install"`
-	Enabled       *bool  `yaml:"enabled"`
-	Icon          string `yaml:"icon"`
-	Version       int    `yaml:"schema_version"`
-	ID            string `yaml:"id"`
-	Name          string `yaml:"name"`
-	Summary       string `yaml:"summary"`
-	Category      string `yaml:"category"`
+	SortOrder     *float64 `yaml:"sort_order"`
+	CatalogOnly   bool     `yaml:"catalog_only"`
+	NativeInstall string   `yaml:"native_install"`
+	Enabled       *bool    `yaml:"enabled"`
+	Icon          string   `yaml:"icon"`
+	Version       int      `yaml:"schema_version"`
+	ID            string   `yaml:"id"`
+	Name          string   `yaml:"name"`
+	Summary       string   `yaml:"summary"`
+	Category      string   `yaml:"category"`
 }
 
 type appManifest struct {
@@ -72,6 +74,9 @@ func readCatalogMetadata(raw []byte) (catalogMetadata, error) {
 	var m catalogMetadata
 	if err := yaml.Unmarshal(raw, &m); err != nil {
 		return m, err
+	}
+	if m.SortOrder != nil && (math.IsNaN(*m.SortOrder) || math.IsInf(*m.SortOrder, 0)) {
+		return m, errors.New("sort_order 必须为有限数值")
 	}
 	if !appID.MatchString(m.ID) || len(m.ID) > 64 || strings.TrimSpace(m.Name) == "" {
 		return m, errors.New("应用配置缺少有效的 id 或 name")

@@ -68,13 +68,14 @@ func testCandidateBundleUsesPinnedSnapshot(t *testing.T, independent bool) {
 		}
 	}
 	manifestPath := "catalog/packages/app.yml"
+	manifestRaw = append(manifestRaw, []byte("\nsort_order: 10\n")...)
 	write(manifestPath, manifestRaw)
 	nativePath := "macOS/开发工具/app.yaml"
 	nativeMode := "catalog_only: true"
 	if independent {
 		nativeMode = "native_install: macos_homebrew"
 	}
-	write(nativePath, []byte("id: maestro\nname: Maestro\nenabled: true\n"+nativeMode+"\ncategory: developer\nsummary: Mac 原生工具\nicon: assets/missing.svg\n"))
+	write(nativePath, []byte("id: maestro\nname: Maestro\nsort_order: -0.5\nenabled: true\n"+nativeMode+"\ncategory: developer\nsummary: Mac 原生工具\nicon: assets/missing.svg\n"))
 	write("hidden/app.yml", []byte("id: hidden-tool\nname: 已停用\nenabled: false\n"))
 	write("broken-package/app.yaml", []byte("id: incomplete\nname: 缺少包资源的应用\nschema_version: 2\nruntime: {kind: docker_compose}\n"))
 	if independent {
@@ -106,6 +107,10 @@ func testCandidateBundleUsesPinnedSnapshot(t *testing.T, independent bool) {
 	}
 	if err := db.SaveCatalogSnapshot(ctx, source.ID, revision, apps); err != nil {
 		t.Fatal(err)
+	}
+	listed, err := service.Apps(ctx)
+	if err != nil || len(listed) != 3 || listed[0].AppID != "maestro" || listed[0].SortOrder == nil || *listed[0].SortOrder != -0.5 || listed[1].AppID != app || listed[2].SortOrder != nil {
+		t.Fatalf("商店未按清单数值排列：%+v, %v", listed, err)
 	}
 	native, err := db.CatalogAppByID(ctx, source.ID, "maestro")
 	if err != nil || native.CatalogOnly == independent || (native.NativeInstall == "macos_homebrew") != independent || native.ManifestPath != nativePath {

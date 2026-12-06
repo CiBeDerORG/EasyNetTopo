@@ -182,6 +182,7 @@ func readCatalogApps(ctx context.Context, sourceID string, repo *gitRepository) 
 			SourceID: sourceID, AppID: m.ID, Name: m.Name, Summary: m.Summary, Category: m.Category,
 			Revision: repo.revision, ManifestSHA256: manifestDigest(raw), ManifestPath: name,
 			NativeInstall: nativeInstall,
+			SortOrder:     m.SortOrder,
 			CatalogOnly:   m.CatalogOnly || (nativeInstall == "" && m.Version != 1 && m.Version != 2),
 		})
 	}

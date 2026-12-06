@@ -91,6 +91,7 @@ func TestCatalogSchemaMigratesLegacySnapshot(t *testing.T) {
 		"ALTER TABLE catalog_apps DROP COLUMN manifest_path",
 		"ALTER TABLE catalog_apps DROP COLUMN catalog_only",
 		"ALTER TABLE catalog_apps DROP COLUMN native_install",
+		"ALTER TABLE catalog_apps DROP COLUMN sort_order",
 	} {
 		if _, err := s.db.ExecContext(ctx, query); err != nil {
 			t.Fatal(err)
