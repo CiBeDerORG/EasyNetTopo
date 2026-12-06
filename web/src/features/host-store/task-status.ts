@@ -4,18 +4,32 @@ const inProgress = (task: ExecutionTask) =>
   task.state === 'running' || task.state === 'preparing'
 const pending = (task: ExecutionTask) => task.state === 'queued'
 
-export function currentHostTask(tasks: ExecutionTask[], hostId: string): ExecutionTask | undefined {
-  const hostTasks = tasks.filter(task => task.host_id === hostId && task.type === 'host')
-  return hostTasks.find(task => task.state === 'interrupted') || hostTasks.find(inProgress) || hostTasks.find(pending) || hostTasks[0]
+// 任务接口按创建顺序倒排，完成时间较晚的旧任务也不能覆盖新任务。
+export function latestHostTask(tasks: ExecutionTask[], hostId: string): ExecutionTask | undefined {
+  return tasks.find(task => task.host_id === hostId && task.type === 'host')
+}
+
+function matchesAppTask(task: ExecutionTask, hostId: string, sourceId: string, appId: string): boolean {
+  return task.type === 'application' && task.host_id === hostId &&
+    task.source_id === sourceId && task.app_id === appId
+}
+
+export function latestAppTask(
+  tasks: ExecutionTask[], hostId: string, sourceId: string, appId: string
+): ExecutionTask | undefined {
+  return tasks.find(task => matchesAppTask(task, hostId, sourceId, appId))
+}
+
+export function blockingAppTask(
+  tasks: ExecutionTask[], hostId: string, sourceId: string, appId: string
+): ExecutionTask | undefined {
+  return tasks.find(task => task.state === 'interrupted' && matchesAppTask(task, hostId, sourceId, appId))
 }
 
 export function currentAppTask(
   tasks: ExecutionTask[], hostId: string, sourceId: string, appId: string
 ): ExecutionTask | undefined {
-  const appTasks = tasks.filter(task =>
-    task.type === 'application' && task.host_id === hostId &&
-    task.source_id === sourceId && task.app_id === appId
-  )
+  const appTasks = tasks.filter(task => matchesAppTask(task, hostId, sourceId, appId))
   return appTasks.find(inProgress) || appTasks.find(task => task.state === 'interrupted') || appTasks.find(pending) || appTasks[0]
 }
 
@@ -45,6 +59,13 @@ export function taskActive(task?: ExecutionTask): boolean {
 
 export function formatTaskTime(task: ExecutionTask): string {
   return new Date(task.finished_at || task.started_at || task.created_at).toLocaleString()
+}
+
+export function formatTaskDetails(task: ExecutionTask): string {
+  const message = task.message?.startsWith('agent-baseline:') ? undefined : task.message
+  return [taskStateLabel(task.state), taskSourceLabel(task.trigger_source), task.id,
+    '触发于 ' + formatTaskTriggerTime(task), message]
+    .filter(Boolean).join(' · ')
 }
 
 // 任务触发时间恒取创建时间，不能使用开始/完成时间替代。

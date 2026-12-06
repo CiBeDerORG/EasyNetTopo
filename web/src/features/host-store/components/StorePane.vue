@@ -7,7 +7,7 @@ import { appKey, canRecoverFailedUninstall, getAppPermissions, isInstalledStatus
 import type { AppFilter } from '../../../stores/ui'
 import type { AgentMaintenanceState, AgentUpdateAction, AppAction } from '../types'
 import type { AppStatus, CatalogApp, CatalogSource, DockerInventory, DockerPort, ExecutionTask, Host, HostSnapshot } from '../types'
-import { currentAppTask, currentHostTask, formatTaskTime, formatTaskTriggerTime, taskActive, taskSourceLabel, taskStateLabel } from '../task-status'
+import { blockingAppTask, currentAppTask, formatTaskDetails, formatTaskTime, latestAppTask, latestHostTask, taskActive, taskStateLabel } from '../task-status'
 
 const props = defineProps<{
   host: Host | null
@@ -31,7 +31,7 @@ const props = defineProps<{
   agentCanUpdate: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   'filter-change': [filter: AppFilter]
   settings: []
   configure: [app: CatalogApp]
@@ -49,7 +49,7 @@ const emptyDescriptions: Record<AppFilter, string> = {
   available: '当前没有未安装的应用',
   update: '当前没有支持更新的应用'
 }
-const hostTask = computed(() => props.host ? currentHostTask(props.tasks, props.host.id) : undefined)
+const hostTask = computed(() => props.host ? latestHostTask(props.tasks, props.host.id) : undefined)
 const storeScroll = ref<HTMLElement>()
 watch(() => props.host?.id, () => storeScroll.value?.scrollTo({ top: 0 }), { flush: 'post' })
 
@@ -66,8 +66,13 @@ const installedCount = computed(() => Object.values(statusByKey.value)
 const runningCount = computed(() => Object.values(statusByKey.value)
   .filter(row => row.state === 'running').length + (props.snapshot ? 1 : 0))
 const availableCount = computed(() => props.apps.filter(app => !!app.revision && !app.catalog_only).length + 1)
-const agentTask = computed(() => props.host ? currentAppTask(props.tasks, props.host.id, 'native', 'easyhostagent') : undefined)
+const agentTask = computed(() => props.host ? latestAppTask(props.tasks, props.host.id, 'native', 'easyhostagent') : undefined)
+const agentExecution = computed(() => props.host ? currentAppTask(props.tasks, props.host.id, 'native', 'easyhostagent') : undefined)
+const blockedAgentTask = computed(() => props.host ? blockingAppTask(props.tasks, props.host.id, 'native', 'easyhostagent') : undefined)
 const agentState = computed(() => {
+  if (hostTask.value && (taskActive(hostTask.value) || hostTask.value.state === 'interrupted')) {
+    return { label: taskStateLabel(hostTask.value.state), type: 'warning' as const }
+  }
   if (!props.host?.agent_id) return { label: '未配对', type: 'info' as const }
   if (taskActive(agentTask.value) || props.agentMaintenance?.state === 'waiting') return { label: '更新中', type: 'warning' as const }
   if (props.agentMaintenance?.state === 'timeout') return {
@@ -99,13 +104,23 @@ const visibleCards = computed(() => storeCards.value.filter(({ app }) => {
 }))
 function cardTask(app: CatalogApp): ExecutionTask | undefined {
   if (!props.host) return undefined
-  const task = currentAppTask(props.tasks, props.host.id, app.source_id, app.app_id)
+  const task = latestAppTask(props.tasks, props.host.id, app.source_id, app.app_id)
   // 只隐藏已核实资源不存在的历史记录，不隐藏活跃或中断任务。
   if (task && !taskActive(task) && task.state !== 'interrupted') {
     const original = props.rows.find(row => appKey(row) === appKey(app))
     if (original && recovered(original)) return undefined
   }
   return task
+}
+function blockedAppTask(app: CatalogApp) {
+  return props.host ? blockingAppTask(props.tasks, props.host.id, app.source_id, app.app_id) : undefined
+}
+function appExecuting(app: CatalogApp): boolean {
+  return !!props.host && taskActive(currentAppTask(props.tasks, props.host.id, app.source_id, app.app_id))
+}
+function resolveAppTask(app: CatalogApp) {
+  const task = blockedAppTask(app)
+  if (task) emit('resolve-task', task)
 }
 function sourceName(id: string) {
   return props.sources.find(source => source.id === id)?.name || id
@@ -142,18 +157,12 @@ function appPorts(app: CatalogApp): DockerPort[] {
             </p>
           </div>
         </div>
-        <div v-if="hostTask" class="host-observed" role="status">
-          <template v-if="hostTask.state === 'succeeded'">
-            <span>最近任务</span>
+        <el-tooltip v-if="hostTask" :content="formatTaskDetails(hostTask)" placement="top">
+          <div class="host-observed" tabindex="0">
+            <span>最近操作</span>
             <strong>{{ formatTaskTime(hostTask) }}</strong>
-          </template>
-          <template v-else>
-            <span>{{ taskStateLabel(hostTask.state) }}</span>
-            <strong>{{ hostTask.id }}</strong>
-            <span>{{ taskSourceLabel(hostTask.trigger_source) }}</span>
-          </template>
-          <span>触发时间：{{ formatTaskTriggerTime(hostTask) }}</span>
-        </div>
+          </div>
+        </el-tooltip>
         <div v-if="snapshot" class="host-observed">
           <span>最近采集</span>
           <strong>{{ new Date(snapshot.observed_at).toLocaleString() }}</strong>
@@ -203,6 +212,7 @@ function appPorts(app: CatalogApp): DockerPort[] {
             :software-root="snapshot?.software_root"
             :platform="snapshot?.platform"
             :task="agentTask"
+            :blocked-task="blockedAgentTask"
             :connected="!!snapshot && !snapshotError"
             :paired="!!host.agent_id"
             :checking="snapshotLoading"
@@ -211,22 +221,23 @@ function appPorts(app: CatalogApp): DockerPort[] {
             :busy="agentUpdateBusy"
             :can-update="agentCanUpdate"
             @update="$emit('agent-update', $event)"
-            @resolve="agentTask && $emit('resolve-task', agentTask)"
+            @resolve="blockedAgentTask && $emit('resolve-task', blockedAgentTask)"
           />
           <AppCard
             v-else
             :app="app"
             :status="statusByKey[appKey(app)]"
             :task="cardTask(app)"
+            :blocked="!!blockedAppTask(app)"
             :ports="appPorts(app)"
             :source-name="sourceName(app.source_id)"
             :permissions="getAppPermissions(app, statusByKey[appKey(app)], snapshot?.platform, !!host.agent_id)"
             :loading-config="loadingConfigKey === appKey(app)"
-            :busy="busyKeys.has(host.id + '|' + appKey(app)) || pendingKey === appKey(app) || agentMaintenance?.state === 'waiting' || taskActive(agentTask) || taskActive(cardTask(app))"
+            :busy="busyKeys.has(host.id + '|' + appKey(app)) || pendingKey === appKey(app) || agentMaintenance?.state === 'waiting' || taskActive(agentExecution) || appExecuting(app)"
             @configure="$emit('configure', app)"
             @action="$emit('action', app, $event)"
             @info="$emit('info', app)"
-            @resolve="cardTask(app) && $emit('resolve-task', cardTask(app)!)"
+            @resolve="resolveAppTask(app)"
           />
         </template>
       </div>

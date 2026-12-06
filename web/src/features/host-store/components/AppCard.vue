@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Delete, Download, InfoFilled, Lightning, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import { formatPublishedPort, uniquePublishedPorts } from '../ports'
 import type { AppAction, AppPermissions, AppStatus, CatalogApp, DockerPort, ExecutionTask } from '../types'
-import { formatTaskTime, formatTaskTriggerTime, taskActive, taskSourceLabel, taskStateLabel } from '../task-status'
+import { formatTaskDetails, formatTaskTime, taskActive, taskStateLabel } from '../task-status'
 
 const props = defineProps<{
   app: CatalogApp
@@ -14,6 +14,7 @@ const props = defineProps<{
   loadingConfig: boolean
   ports?: DockerPort[]
   task?: ExecutionTask
+  blocked: boolean
 }>()
 
 defineEmits<{
@@ -35,7 +36,9 @@ const categoryLabel = computed(() => ({
 const iconFailed = ref(false)
 watch(() => props.app.icon_url, () => { iconFailed.value = false })
 const installing = computed(() => props.status?.action === 'install' && props.status.result === 'running')
+const showTaskState = computed(() => taskActive(props.task) || props.task?.state === 'interrupted')
 const statusLabel = computed(() => {
+  if (props.task && showTaskState.value) return taskStateLabel(props.task.state)
   if (installing.value) return '安装中'
   if (!props.status) return '状态待获取'
   return ({
@@ -50,7 +53,7 @@ const statusLabel = computed(() => {
   } as Record<string, string>)[props.status.state] || props.status.state
 })
 const statusType = computed(() => {
-  if (installing.value) return 'warning'
+  if (showTaskState.value || installing.value) return 'warning'
   if (props.status?.state === 'running' || props.status?.state === 'installed') return 'success'
   if (props.status?.state === 'stopped' || props.status?.state === 'partial') return 'warning'
   if (props.status?.state === 'unknown' || props.status?.state === 'missing') return 'danger'
@@ -88,7 +91,7 @@ const resultLabel = computed(() => {
 
     <div class="product-meta">
       <el-tag v-if="app.catalog_only && !status?.managed" size="small" type="info">仅展示</el-tag>
-      <el-tag v-else-if="app.native_install || installing || status?.state !== 'not_installed'" size="small" effect="dark" :type="statusType">{{ statusLabel }}</el-tag>
+      <el-tag v-else-if="showTaskState || app.native_install || installing || status?.state !== 'not_installed'" size="small" effect="dark" :type="statusType">{{ statusLabel }}</el-tag>
       <span v-if="app.native_install && status?.state === 'installed' && status.version" class="revision">已安装版本 {{ status.version }}</span>
       <span v-else-if="app.native_install" class="revision">macOS · Homebrew</span>
       <span v-else-if="app.revision" class="revision">版本 {{ app.revision.slice(0, 12) }}</span>
@@ -111,23 +114,10 @@ const resultLabel = computed(() => {
     </div>
     <p v-if="app.native_install && permissions.blockReason" class="result-label" role="status">{{ permissions.blockReason }}</p>
     <p v-if="resultLabel" class="result-label" role="status">{{ resultLabel }}</p>
-    <div v-if="task" class="task-meta" role="status">
-      <template v-if="taskActive(task)">
-        <span class="task-line">{{ taskStateLabel(task.state) }} · {{ task.id }}</span>
-        <span class="task-line">触发来源：{{ taskSourceLabel(task.trigger_source) }}</span>
-        <span v-if="task.message" class="task-error">{{ task.message }}</span>
-        <span class="task-line">触发时间：{{ formatTaskTriggerTime(task) }}</span>
-      </template>
-      <template v-else>
-        <template v-if="task.state !== 'succeeded'">
-          <span class="task-line">{{ taskStateLabel(task.state) }} · {{ task.id }}</span>
-          <span class="task-line">触发来源：{{ taskSourceLabel(task.trigger_source) }}</span>
-          <span v-if="task.message" class="task-error">{{ task.message }}</span>
-        </template>
-        <span class="task-line">最近任务时间：{{ formatTaskTime(task) }}</span>
-      </template>
-    </div>
-    <el-button v-if="task?.state === 'interrupted'" size="small" type="warning" plain class="task-resolve" @click="$emit('resolve')">
+    <el-tooltip v-if="task" :content="formatTaskDetails(task)" placement="top">
+      <span class="task-meta" tabindex="0">最近操作 · {{ formatTaskTime(task) }}</span>
+    </el-tooltip>
+    <el-button v-if="blocked" size="small" type="warning" plain class="task-resolve" @click="$emit('resolve')">
       核实远端已停止后解除阻塞
     </el-button>
     <div class="product-bottom">
@@ -210,8 +200,6 @@ button.restriction-icon { cursor: pointer; }
 .published-ports :deep(.el-tag) { max-width: 100%; height: auto; padding: 2px 6px; white-space: normal; overflow-wrap: anywhere; font-size: 10px; }
 .task-resolve { margin: 10px 0 0; white-space: normal; height: auto; }
 .task-meta { margin-top: 9px; color: #a8c6d9; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
-.task-line, .task-error { display: block; }
-.task-error { color: #f9b0a1; }
 .result-label { overflow-wrap: anywhere; margin: 8px 0 0; color: var(--ent-muted); font-size: 10px; line-height: 1.5; }
 .product-bottom { margin-top: auto; border-top: 1px solid #243b50; padding-top: 12px; }
 .app-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }

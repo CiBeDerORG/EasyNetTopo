@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createSelfUpdateDetector, currentHostTask, formatTaskTime, formatTaskTriggerTime, taskActive } from '../src/features/host-store/task-status.ts'
+import { blockingAppTask, createSelfUpdateDetector, latestAppTask, latestHostTask, formatTaskTime, formatTaskTriggerTime, taskActive } from '../src/features/host-store/task-status.ts'
 
 function makeTask(state, overrides = {}) {
   return {
@@ -19,10 +19,22 @@ function makeTask(state, overrides = {}) {
   }
 }
 
-test('同主机有中断任务时优先展示需要处理的批次', () => {
+test('主机卡片使用同主机最后创建的任务，旧中断和其他主机不会覆盖结果', () => {
   const blocked = makeTask('interrupted', { id: 'blocked', type: 'host' })
-  const running = makeTask('running', { id: 'running', type: 'host' })
-  assert.equal(currentHostTask([running, blocked], 'host-1'), blocked)
+  const completed = makeTask('succeeded', { id: 'completed', type: 'host' })
+  const otherHost = makeTask('failed', { id: 'other', type: 'host', host_id: 'host-2' })
+  assert.equal(latestHostTask([otherHost, completed, blocked], 'host-1'), completed)
+})
+
+test('应用卡片取同源最后一次操作，同时可以定位仍需解除的旧中断', () => {
+  const blocked = makeTask('interrupted', { id: 'blocked' })
+  const queued = makeTask('queued', { id: 'queued' })
+  const otherSource = makeTask('failed', { id: 'other', source_id: 'source-2' })
+  const tasks = [otherSource, queued, blocked]
+  assert.equal(latestAppTask(tasks, 'host-1', 'source-1', 'app-1'), queued)
+  assert.equal(blockingAppTask(tasks, 'host-1', 'source-1', 'app-1'), blocked)
+  const completed = makeTask('succeeded', { id: 'completed' })
+  assert.equal(latestAppTask([completed, makeTask('failed')], 'host-1', 'source-1', 'app-1'), completed)
 })
 
 test('排队、准备和执行中的任务使用触发时间展示模式', () => {

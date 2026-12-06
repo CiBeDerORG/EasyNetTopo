@@ -5,13 +5,14 @@ import { CopyDocument, Refresh, Download, Lightning, Setting } from '@element-pl
 import nativeAgentIcon from '../../../assets/easyhostagent.svg'
 import type { AdapterType, AgentMaintenanceState, AgentUpdateAction, ExecutionTask } from '../types'
 import { getAgentAdapters, setAgentAdapter } from '../api'
-import { formatTaskTime, formatTaskTriggerTime, taskActive, taskSourceLabel } from '../task-status'
+import { formatTaskDetails, formatTaskTime, taskActive, taskSourceLabel } from '../task-status'
 
 const props = defineProps<{
   hostId: string
   softwareRoot?: string
   platform?: string
   task?: ExecutionTask
+  blockedTask?: ExecutionTask
   connected: boolean
   paired: boolean
   checking: boolean
@@ -66,12 +67,11 @@ const status = computed(() => {
   if (props.task && taskActive(props.task)) return (props.task.state === 'queued' ? '排队中' : '更新中') +
     ' · ' + taskSourceLabel(props.task.trigger_source)
   if (props.task?.state === 'interrupted') return '更新未确认 · 需要排查'
-  if (props.task?.state === 'failed') return '更新失败 · ' + taskSourceLabel(props.task.trigger_source)
   if (props.maintenance?.state === 'timeout') return props.connected ?
     '更新未确认完成 · 需要排查' : '更新后连接异常 · 需要排查'
   if (props.maintenance?.state === 'waiting') return '正在更新 · 短暂断联属于正常现象'
+  if (props.connected) return '运行中'
   if (props.checking) return '检查中'
-  if (props.connected) return '运行中 · 已关联'
   if (props.connectionError) return '连接异常 · 状态未知'
   if (props.paired) return '已配对 · 等待检查'
   return '未配对 · 状态未知'
@@ -118,11 +118,10 @@ async function showInstallCommand() {
       </div>
     </div>
     <p class="description">自动关联已配对主机。更新由系统独立维护任务执行，服务会自动重启。</p>
-    <div class="state" :class="{ online: connected && !maintenance && !taskActive(task) && task?.state !== 'failed' && task?.state !== 'interrupted', danger: maintenance?.state === 'timeout' || task?.state === 'failed' || task?.state === 'interrupted' }">{{ status }}</div>
-    <p v-if="task && taskActive(task)" class="foot">任务 {{ task.id }} · {{ taskSourceLabel(task.trigger_source) }}<span v-if="task.message"> · {{ task.message }}</span></p>
-    <p v-if="task && !taskActive(task) && task.state !== 'succeeded'" class="foot">任务 {{ task.id }} · {{ taskSourceLabel(task.trigger_source) }}<span v-if="task.message && (task.state === 'failed' || task.state === 'interrupted')"> · {{ task.message }}</span></p>
-    <p v-if="task && taskActive(task)" class="foot">触发时间：{{ formatTaskTriggerTime(task) }}</p>
-    <p v-else-if="task" class="foot">最近任务时间：{{ formatTaskTime(task) }}</p>
+    <div class="state" :class="{ online: connected && !maintenance && !taskActive(task) && task?.state !== 'interrupted', danger: maintenance?.state === 'timeout' || task?.state === 'interrupted' || connectionError && !maintenance && !taskActive(task) }">{{ status }}</div>
+    <el-tooltip v-if="task" :content="formatTaskDetails(task)" placement="top">
+      <span class="foot" tabindex="0">最近操作 · {{ formatTaskTime(task) }}</span>
+    </el-tooltip>
     <p v-if="maintenance?.state === 'timeout' || task?.state === 'interrupted'" class="diagnostic" role="alert">
       本次更新结果尚未确认，可能是下载失败、未重启或网络断联。请先在目标主机核对更新任务已经停止，再人工解除阻塞：
       <template v-if="platform === 'macos'">
@@ -137,7 +136,7 @@ async function showInstallCommand() {
     </p>
     <p class="foot"><el-icon><CopyDocument /></el-icon>更新任务会在 Agent 重启并重新连接后验证结果。</p>
     <div class="actions">
-      <el-button v-if="task?.state === 'interrupted'" size="small" type="warning" @click="emit('resolve')">核实后解除阻塞</el-button>
+      <el-button v-if="blockedTask" size="small" type="warning" @click="emit('resolve')">核实后解除阻塞</el-button>
       <el-button v-if="!paired" size="small" type="primary" @click="showInstallCommand">
         <el-icon><Download /></el-icon>安装
       </el-button>

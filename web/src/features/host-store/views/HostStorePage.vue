@@ -260,7 +260,7 @@ const configFields = computed(() => configState.value?.config.config || [])
 // 未观察到重启则持续等待，超时只显示故障排查信息，不误报更新成功。
 watch(() => data.snapshotQuery.dataUpdatedAt.value, () => {
   const job = agentMaintenance.value
-  if (!job || job.state !== 'waiting' || job.hostId !== selectedHostId.value ||
+  if (!job || job.hostId !== selectedHostId.value ||
     data.snapshotQuery.isError.value) return
   const started = data.snapshotQuery.data.value?.agent_started_at
   if (!started || started === job.startedAt) return

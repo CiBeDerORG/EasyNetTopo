@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Box, Delete, Edit, Connection, MoreFilled } from '@element-plus/icons-vue'
 import type { ExecutionTask, Host, HostHealthStatus } from '../types'
-import { formatTaskTime, taskSourceLabel, taskStateLabel } from '../task-status'
+import { formatTaskDetails, formatTaskTime, taskActive, taskStateLabel } from '../task-status'
 
 const props = defineProps<{
   host: Host
@@ -19,7 +19,8 @@ defineEmits<{
   network: [host: Host]
 }>()
 
-const statusLabel = computed(() => ({
+const showTaskState = computed(() => taskActive(props.task) || props.task?.state === 'interrupted')
+const statusLabel = computed(() => props.task && showTaskState.value ? taskStateLabel(props.task.state) : ({
   online: '已连接',
   checking: '检测中',
   error: '连接异常',
@@ -27,7 +28,7 @@ const statusLabel = computed(() => ({
   unpaired: '未配对'
 })[props.healthStatus])
 
-const statusType = computed(() => ({
+const statusType = computed(() => showTaskState.value ? 'warning' : ({
   online: 'success',
   checking: 'warning',
   error: 'danger',
@@ -66,16 +67,9 @@ const statusType = computed(() => ({
       <el-tag v-if="host.network_entry" size="small" type="success">组网入口</el-tag>
       <el-tag v-if="host.agent_id" size="small" effect="plain" type="info">Agent</el-tag>
     </div>
-    <div v-if="task" class="host-task" role="status">
-      <template v-if="task.state === 'succeeded'">
-        最近任务：{{ formatTaskTime(task) }}
-      </template>
-      <template v-else>
-        <span class="host-task-title">{{ taskStateLabel(task.state) }} · {{ task.id }}</span>
-        <span class="host-task-source">{{ taskSourceLabel(task.trigger_source) }}</span>
-        <span v-if="task.message" class="host-task-message">{{ task.message }}</span>
-      </template>
-    </div>
+    <el-tooltip v-if="task" :content="formatTaskDetails(task)" placement="top">
+      <span class="host-task" tabindex="0">最近操作 · {{ formatTaskTime(task) }}</span>
+    </el-tooltip>
   </article>
 </template>
 
@@ -122,9 +116,6 @@ const statusType = computed(() => ({
 .delete-action { color: var(--ent-red); }
 .host-name { display: block; overflow: hidden; font-size: 14px; font-weight: 730; text-overflow: ellipsis; white-space: nowrap; }
 .host-address { display: block; overflow: hidden; margin-top: 5px; color: #8bacca; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.host-task { margin-top: 9px; color: #93b4ca; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
-.host-task-title { display: block; color: #e1e9f1; }
-.host-task-source, .host-task-message { display: block; }
-.host-task-message { color: #f8b2a8; }
+.host-task { display: inline-block; margin-top: 9px; color: #93b4ca; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
 .host-tags { display: flex; margin-top: 10px; align-items: center; gap: 5px; flex-wrap: wrap; }
 </style>

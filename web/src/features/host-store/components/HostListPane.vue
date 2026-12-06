@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { ArrowDown, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import HostCard from './HostCard.vue'
 import type { ExecutionTask, Host, HostHealthStatus } from '../types'
-import { currentHostTask } from '../task-status'
+import { latestHostTask } from '../task-status'
 
 const props = defineProps<{
   hosts: Host[]
@@ -77,7 +77,7 @@ const filteredHosts = computed(() => {
           v-for="host in filteredHosts"
           :key="host.id"
           :host="host"
-          :task="currentHostTask(tasks, host.id)"
+          :task="latestHostTask(tasks, host.id)"
           :selected="host.id === selectedHostId"
           :health-status="host.id === selectedHostId ? selectedHealthStatus : host.agent_id ? 'paired' : 'unpaired'"
           @select="selectHost($event.id)"
