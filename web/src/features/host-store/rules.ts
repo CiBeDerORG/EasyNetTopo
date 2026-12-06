@@ -1,6 +1,27 @@
 import type { AppPermissions, AppRef, AppStatus, CatalogApp, DockerInventory } from './types'
 
 export const appKey = (app: AppRef) => app.source_id + '/' + app.app_id
+
+type StoreCard = { key: string; name: string; sortOrder?: number; app?: CatalogApp }
+const appNames = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+export function orderedStoreCards(apps: CatalogApp[]): StoreCard[] {
+  const agent: StoreCard = { key: 'native-agent', name: 'EasyHostAgent' }
+  const cards = [agent]
+  for (const app of apps) {
+    if (app.catalog_only && app.app_id === 'easyhostagent') {
+      // 多个源声明同一张原生卡片时，采用最小的已配置排序值。
+      if (app.sort_order != null && (agent.sortOrder == null || app.sort_order < agent.sortOrder)) {
+        agent.sortOrder = app.sort_order
+      }
+    } else {
+      cards.push({ key: appKey(app), name: app.name, sortOrder: app.sort_order, app })
+    }
+  }
+  return cards.sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) ||
+    appNames.compare(a.name, b.name) || a.key.localeCompare(b.key))
+}
+
 // 旧版 Agent 会返回同名 Compose 状态。原生应用必须使用与安装方式匹配的探测结果。
 export function normalizeNativeStatus(row: AppStatus, nativeKeys: Set<string>): AppStatus {
   if (!nativeKeys.has(appKey(row)) || row.mode === 'macos_homebrew') return row

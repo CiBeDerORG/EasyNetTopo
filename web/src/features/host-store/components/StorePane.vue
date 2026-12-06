@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Box, Search, Setting } from '@element-plus/icons-vue'
 import AppCard from './AppCard.vue'
 import NativeAgentCard from './NativeAgentCard.vue'
-import { appKey, canRecoverFailedUninstall, getAppPermissions, isInstalledStatus, recoveredUninstallStatus } from '../rules'
+import { appKey, canRecoverFailedUninstall, getAppPermissions, isInstalledStatus, orderedStoreCards, recoveredUninstallStatus } from '../rules'
 import type { AppFilter } from '../../../stores/ui'
 import type { AgentMaintenanceState, AgentUpdateAction, AppAction } from '../types'
 import type { AppStatus, CatalogApp, CatalogSource, DockerInventory, DockerPort, ExecutionTask, Host, HostSnapshot } from '../types'
@@ -85,7 +85,9 @@ const showNativeAgent = computed(() =>
     props.filter === 'update' && props.agentCanUpdate
   )
 )
-const visibleApps = computed(() => props.apps.filter(app => {
+const storeCards = computed(() => orderedStoreCards(props.apps))
+const visibleCards = computed(() => storeCards.value.filter(({ app }) => {
+  if (!app) return showNativeAgent.value
   if (query.value && ![app.name, app.app_id].some(value => value.toLocaleLowerCase().includes(query.value))) return false
   const row = statusByKey.value[appKey(app)]
   const permissions = getAppPermissions(app, row, props.snapshot?.platform, !!props.host?.agent_id)
@@ -192,40 +194,41 @@ function appPorts(app: CatalogApp): DockerPort[] {
       <div v-if="loading && rows.length === 0" class="market-loading">
         <el-skeleton :rows="4" animated />
       </div>
-      <div v-else-if="visibleApps.length || showNativeAgent" class="market-grid">
-        <NativeAgentCard
-          v-if="showNativeAgent"
-          :key="host.id"
-          :host-id="host.id"
-          :software-root="snapshot?.software_root"
-          :platform="snapshot?.platform"
-          :task="agentTask"
-          :connected="!!snapshot && !snapshotError"
-          :paired="!!host.agent_id"
-          :checking="snapshotLoading"
-          :connection-error="!!snapshotError"
-          :maintenance="agentMaintenance"
-          :busy="agentUpdateBusy"
-          :can-update="agentCanUpdate"
-          @update="$emit('agent-update', $event)"
-          @resolve="agentTask && $emit('resolve-task', agentTask)"
-        />
-        <AppCard
-          v-for="app in visibleApps"
-          :key="appKey(app)"
-          :app="app"
-          :status="statusByKey[appKey(app)]"
-          :task="cardTask(app)"
-          :ports="appPorts(app)"
-          :source-name="sourceName(app.source_id)"
-          :permissions="getAppPermissions(app, statusByKey[appKey(app)], snapshot?.platform, !!host.agent_id)"
-          :loading-config="loadingConfigKey === appKey(app)"
-          :busy="busyKeys.has(host.id + '|' + appKey(app)) || pendingKey === appKey(app) || agentMaintenance?.state === 'waiting' || taskActive(agentTask) || taskActive(cardTask(app))"
-          @configure="$emit('configure', app)"
-          @action="$emit('action', app, $event)"
-          @info="$emit('info', app)"
-          @resolve="cardTask(app) && $emit('resolve-task', cardTask(app)!)"
-        />
+      <div v-else-if="visibleCards.length" class="market-grid">
+        <template v-for="{ key, app } in visibleCards" :key="key">
+          <NativeAgentCard
+            v-if="!app"
+            :key="host.id"
+            :host-id="host.id"
+            :software-root="snapshot?.software_root"
+            :platform="snapshot?.platform"
+            :task="agentTask"
+            :connected="!!snapshot && !snapshotError"
+            :paired="!!host.agent_id"
+            :checking="snapshotLoading"
+            :connection-error="!!snapshotError"
+            :maintenance="agentMaintenance"
+            :busy="agentUpdateBusy"
+            :can-update="agentCanUpdate"
+            @update="$emit('agent-update', $event)"
+            @resolve="agentTask && $emit('resolve-task', agentTask)"
+          />
+          <AppCard
+            v-else
+            :app="app"
+            :status="statusByKey[appKey(app)]"
+            :task="cardTask(app)"
+            :ports="appPorts(app)"
+            :source-name="sourceName(app.source_id)"
+            :permissions="getAppPermissions(app, statusByKey[appKey(app)], snapshot?.platform, !!host.agent_id)"
+            :loading-config="loadingConfigKey === appKey(app)"
+            :busy="busyKeys.has(host.id + '|' + appKey(app)) || pendingKey === appKey(app) || agentMaintenance?.state === 'waiting' || taskActive(agentTask) || taskActive(cardTask(app))"
+            @configure="$emit('configure', app)"
+            @action="$emit('action', app, $event)"
+            @info="$emit('info', app)"
+            @resolve="cardTask(app) && $emit('resolve-task', cardTask(app)!)"
+          />
+        </template>
       </div>
       <el-empty v-else :description="query ? '没有匹配的应用' : emptyDescriptions[filter]" :image-size="80">
         <el-button v-if="query" @click="search = ''">清除搜索</el-button>
