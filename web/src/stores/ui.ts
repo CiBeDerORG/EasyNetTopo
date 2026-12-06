@@ -7,7 +7,7 @@ export const useHostStoreUiStore = defineStore('host-store-ui', {
   state: () => ({
     sidebarCollapsed: false,
     selectedHostId: '',
-    appFilter: 'all' as AppFilter,
+    appFilter: 'installed' as AppFilter,
     themeMode: readThemeMode() as ThemeMode
   }),
   actions: {
