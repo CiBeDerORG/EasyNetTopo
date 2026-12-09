@@ -19,6 +19,7 @@ import {
   deleteSource,
   executeAppAction,
   getAppConfig,
+  getAppInstallResult,
   getAuthStatus,
   getControllerInfo,
   login,
@@ -45,6 +46,8 @@ import type {
   AgentUpdateAction,
   AppAction,
   AppConfig,
+  AppInstallResult,
+  AppRef,
   CatalogApp,
   CatalogSource,
   ExecutionTask,
@@ -169,6 +172,80 @@ const hosts = data.hosts
 const executionTasks = data.tasks
 const sources = data.sources
 const selectedHost = data.selectedHost
+
+// 初始化凭据只保留在当前弹窗的内存；不进入 Pinia、Vue Query、任务记录或 URL。
+const installResultOpen = ref(false)
+const installResultTarget = shallowRef<{ host: Host; app: AppRef & { name: string } } | null>(null)
+const installResultData = shallowRef<AppInstallResult | null>(null)
+const installResultLoading = ref(false)
+const installResultError = ref('')
+const installTokenVisible = ref(false)
+let installResultGeneration = 0
+
+function clearInstallResult() {
+  installResultGeneration++
+  installResultTarget.value = null
+  installResultData.value = null
+  installResultLoading.value = false
+  installResultError.value = ''
+  installTokenVisible.value = false
+}
+watch(installResultOpen, open => { if (!open) clearInstallResult() }, { flush: 'sync' })
+watch([selectedHostId, () => selectedHost.value?.agent_id, () => selectedHost.value?.endpoint, isStorePage, authenticated], () => {
+  installResultOpen.value = false
+  clearInstallResult()
+}, { flush: 'sync' })
+onUnmounted(clearInstallResult)
+
+async function refreshInstallResult() {
+  const target = installResultTarget.value
+  if (!target || !isCurrentTarget(target.host) || !isStorePage.value || !installResultOpen.value) return
+  const generation = ++installResultGeneration
+  const current = () => generation === installResultGeneration && installResultOpen.value &&
+    isStorePage.value && isCurrentTarget(target.host)
+  installResultData.value = null
+  installTokenVisible.value = false
+  installResultError.value = ''
+  installResultLoading.value = true
+  try {
+    const result = await getAppInstallResult(target.host.id, target.app)
+    if (current()) installResultData.value = result
+  } catch {
+    if (current()) installResultError.value = '暂时无法获取初始化信息。请检查服务运行状态和 Agent 版本后刷新。'
+  } finally {
+    if (current()) installResultLoading.value = false
+  }
+}
+
+function openInstallResult(host: Host, app: AppRef & { name: string }) {
+  if (!isCurrentTarget(host) || !isStorePage.value) return
+  clearInstallResult()
+  installResultTarget.value = { host, app }
+  installResultOpen.value = true
+  void refreshInstallResult()
+}
+
+function handleInstallResult(app: CatalogApp) {
+  const host = selectedHost.value
+  const row = data.statusByKey.value[appKey(app)]
+  if (host && row?.install_result_available && row.managed && row.allowed &&
+    !row.external && row.state === 'running' && row.result === 'succeeded') {
+    openInstallResult(host, app)
+  }
+}
+
+async function copyInstallToken() {
+  const token = installResultData.value?.auth.setup_token
+  if (!token) return
+  try {
+    if (!navigator.clipboard) throw new Error()
+    await navigator.clipboard.writeText(token)
+    ElMessage.success('初始化令牌已复制')
+  } catch {
+    installTokenVisible.value = true
+    ElMessage.info('当前浏览器无法自动复制，请选中令牌手动复制。')
+  }
+}
 const rows = data.rows
 const visibleApps = data.visibleApps
 const snapshot = computed(() => data.snapshotQuery.data.value || null)
@@ -410,6 +487,10 @@ watch(() => data.statusQuery.dataUpdatedAt.value, async () => {
   } else if (row.result === 'succeeded' &&
     (job.action === 'uninstall' ? row.state === 'not_installed' : row.state === (nativeInstall ? 'installed' : 'running'))) {
     ElMessage.success(job.appName + ' ' + actionName(job.action) + '成功')
+    const host = selectedHost.value
+    if (job.action === 'install' && host && row.install_result_available && row.managed && row.allowed && !row.external) {
+      openInstallResult(host, { source_id: row.source_id, app_id: row.app_id, name: job.appName })
+    }
   } else {
     ElMessage.warning(job.appName + ' 脚本执行完成，但当前状态为「' + stateName(row.state) + '」，请核查')
   }
@@ -764,7 +845,14 @@ async function runAppAction(
       ElMessage.warning(app.name + ' 已受理，但最终结果尚未确认，请刷新状态核对。')
     }
     await data.statusQuery.refetch()
-    if (accepted.result === 'succeeded' && !app.native_install) await data.dockerQuery.refetch()
+    if (accepted.result === 'succeeded' && !app.native_install) {
+      await data.dockerQuery.refetch()
+      const row = data.statusByKey.value[key]
+      if (action === 'install' && contextVersion === hostContextVersion && isCurrentTarget(host) &&
+        row?.install_result_available && row.managed && row.allowed && !row.external && row.state === 'running') {
+        openInstallResult(host, app)
+      }
+    }
   } catch (error) {
     if (!isCurrentTarget(host)) {
       ElMessage.error('主机「' + host.name + '」上的「' + app.name + '」' + actionName(action) + '失败：' + errorMessage(error))
@@ -1000,6 +1088,7 @@ async function logout() {
           @configure="openInstallConfig"
           @action="handleAppAction"
           @info="showAppInfo"
+          @install-result="handleInstallResult"
           @resolve-task="resolveTask"
         />
       </div>
@@ -1040,6 +1129,32 @@ async function logout() {
       :saving="!!configState && actionBusyKeys.has(configState.host.id + '|' + appKey(configState.app))"
       @submit="submitInstallConfig"
     />
+    <el-dialog v-model="installResultOpen" title="应用初始化信息" width="min(520px, calc(100vw - 28px))" :close-on-click-modal="false" destroy-on-close>
+      <p v-if="installResultTarget">{{ installResultTarget.app.name }} · {{ installResultTarget.host.name }}</p>
+      <p v-if="installResultLoading" role="status">正在获取当前初始化信息…</p>
+      <el-alert v-else-if="installResultError" :title="installResultError" type="warning" :closable="false" show-icon />
+      <template v-else-if="installResultData">
+        <el-alert v-if="installResultData.auth.state === 'initialized'" title="认证初始化已完成" type="success" :closable="false" show-icon />
+        <template v-else>
+          <el-alert title="请使用初始化令牌创建登录账号。令牌可能在容器重启后变化。" type="info" :closable="false" show-icon />
+          <p>Setup Token</p>
+          <el-input :model-value="installResultData.auth.setup_token || ''" :type="installTokenVisible ? 'text' : 'password'" readonly aria-label="Setup Token" />
+          <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap">
+            <el-button size="small" @click="installTokenVisible = !installTokenVisible">{{ installTokenVisible ? '隐藏' : '显示' }}</el-button>
+            <el-button size="small" @click="copyInstallToken">复制令牌</el-button>
+          </div>
+        </template>
+        <p>访问地址：<a :href="installResultData.access_url" target="_blank" rel="noopener noreferrer">{{ installResultData.access_url }}</a></p>
+        <p v-if="installResultData.auth.state === 'pending_setup' && installResultData.setup_url">
+          <a :href="installResultData.setup_url" target="_blank" rel="noopener noreferrer">前往初始化认证</a>
+        </p>
+        <p>请通过可信网络访问，避免在不可信 HTTP 链路传输登录信息。</p>
+      </template>
+      <template #footer>
+        <el-button :disabled="installResultLoading" @click="refreshInstallResult">刷新</el-button>
+        <el-button type="primary" @click="installResultOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
     <el-dialog
       v-model="dataManagementDialogOpen"
       title="数据管理"

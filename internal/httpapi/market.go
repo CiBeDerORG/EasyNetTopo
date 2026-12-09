@@ -99,6 +99,15 @@ func appAction(w http.ResponseWriter, r *http.Request, hostID, name string, serv
 	ctx := r.Context()
 	var body any
 	switch name {
+	case "install_result":
+		w.Header().Set("Cache-Control", "no-store")
+		var req marketRef
+		if !decode(&req) {
+			http.Error(w, "无效的应用标识", http.StatusBadRequest)
+			return
+		}
+		writeAppInstallResult(w, r, hostID, req, service)
+		return
 	case "status":
 		var req struct {
 			Apps           []marketRef `json:"apps"`
