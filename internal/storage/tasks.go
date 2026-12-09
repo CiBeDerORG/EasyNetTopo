@@ -288,8 +288,9 @@ func (s *TaskStore) ListLatest(ctx context.Context) ([]Task, error) {
 
 func (s *TaskStore) PendingHosts(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT host_id FROM execution_tasks
-		WHERE type='application' AND state IN ('queued','preparing','running')
-		ORDER BY host_id`)
+		WHERE type='application' AND (state IN ('queued','preparing','running')
+		OR (state='interrupted' AND source_id=? AND app_id=? AND action='update'))
+		ORDER BY host_id`, NativeAgentSourceID, NativeAgentAppID)
 	if err != nil {
 		return nil, err
 	}
@@ -349,8 +350,9 @@ func (s *TaskStore) SetState(ctx context.Context, task Task, state, message stri
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE execution_tasks SET state=?, message=?, accepted_bundle_sha256=?,
 		started_at=CASE WHEN started_at='' AND ? IN ('preparing','running') THEN ? ELSE started_at END,
-		finished_at=CASE WHEN ?='' THEN '' ELSE ? END WHERE id=? AND state!='cancelled'`,
-		state, message, task.AcceptedBundleSHA256, state, now, finishAt, finishAt, task.ID)
+		finished_at=CASE WHEN ?='' THEN '' ELSE ? END WHERE id=? AND state!='cancelled'
+		AND NOT (state='succeeded' AND message=?)`,
+		state, message, task.AcceptedBundleSHA256, state, now, finishAt, finishAt, task.ID, nativeUpdateCompletedMessage)
 	if err != nil {
 		return err
 	}
@@ -359,11 +361,11 @@ func (s *TaskStore) SetState(ctx context.Context, task Task, state, message stri
 		return err
 	}
 	if affected == 0 {
-		var current string
-		if err := tx.QueryRowContext(ctx, `SELECT state FROM execution_tasks WHERE id=?`, task.ID).Scan(&current); err != nil {
+		var current, currentMessage string
+		if err := tx.QueryRowContext(ctx, `SELECT state, message FROM execution_tasks WHERE id=?`, task.ID).Scan(&current, &currentMessage); err != nil {
 			return err
 		}
-		if current == "cancelled" {
+		if current == "cancelled" || (current == "succeeded" && currentMessage == nativeUpdateCompletedMessage) {
 			return ErrTaskSuperseded
 		}
 		return errors.New("任务状态已变化，拒绝覆盖")

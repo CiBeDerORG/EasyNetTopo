@@ -125,3 +125,50 @@ func TestResolveNativeInterruptedWithoutRestartNeedsManualConfirmation(t *testin
 		t.Fatalf("manual release should close unconfirmed operation as failed: %+v, %v", updated, err)
 	}
 }
+
+func TestNativeUpdateRecordCompletesInterruptedWithoutRestart(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "native-record.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store, err := storage.NewTaskStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := store.Enqueue(ctx, "github_actions", []storage.TaskTarget{
+		{HostID: "host", SourceID: storage.NativeAgentSourceID, AppID: storage.NativeAgentAppID, Action: "update"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := created[1]
+	if err := store.SetState(ctx, task, "running", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetState(ctx, task, "interrupted", "old operation"); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{store: store}
+	empty := ""
+	invalid := "bad-timestamp"
+	old := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	for _, mark := range []*string{nil, &empty, &invalid, &old} {
+		if err := svc.applyNativeUpdateRecord(ctx, "host", nativeAgentBaseline{UpdatedAt: mark}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(ctx, task.ID)
+		if err != nil || got.State != "interrupted" {
+			t.Fatalf("missing or old evidence changed task: %+v %v", got, err)
+		}
+	}
+	completed := time.Now().UTC().Format(time.RFC3339Nano)
+	if err := svc.applyNativeUpdateRecord(ctx, "host", nativeAgentBaseline{UpdatedAt: &completed}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, task.ID)
+	if err != nil || got.State != "succeeded" || got.FinishedAt != completed {
+		t.Fatalf("manual update did not reconcile task: %+v %v", got, err)
+	}
+}

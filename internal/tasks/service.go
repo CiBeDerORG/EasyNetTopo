@@ -116,6 +116,8 @@ func (s *Service) schedule() {
 				delete(s.running, hostID)
 				s.mu.Unlock()
 			}()
+			// 先核对持久化成功更新时间，即使旧任务已中断、阻塞主机队列，也能自动解除。
+			s.reconcileNativeUpdates(s.ctx, hostID)
 			task, ok, err := s.store.Next(s.ctx, hostID)
 			if err != nil || !ok {
 				return
@@ -336,8 +338,9 @@ func (s *Service) monitor(ctx context.Context, task storage.Task) {
 // Agent 自更新不经过 Git 应用包传输；只使用已配对的原生维护 API。
 // 进程可能在收到 202 后重启，因此必须保留更新前的启动时间和构建 Commit。
 type nativeAgentBaseline struct {
-	StartedAt string `json:"agent_started_at"`
-	Commit    string `json:"agent_commit"`
+	StartedAt string  `json:"agent_started_at"`
+	Commit    string  `json:"agent_commit"`
+	UpdatedAt *string `json:"agent_updated_at,omitempty"`
 }
 
 const nativeBaselinePrefix = "agent-baseline:"
@@ -406,6 +409,33 @@ func (s *Service) nativeAgentSnapshot(parent context.Context, hostID string) (na
 		return nativeAgentBaseline{}, errors.New("Agent 快照缺少启动标识")
 	}
 	return snap, nil
+}
+
+// 原生更新成功时间由已配对 Agent 实时返回；空值和旧版 Agent 不会核销历史任务。
+func (s *Service) applyNativeUpdateRecord(ctx context.Context, hostID string, snap nativeAgentBaseline) error {
+	if snap.UpdatedAt == nil || *snap.UpdatedAt == "" {
+		return nil
+	}
+	completed, err := time.Parse(time.RFC3339Nano, *snap.UpdatedAt)
+	if err != nil {
+		return nil
+	}
+	_, err = s.store.CompleteNativeUpdatesBefore(ctx, hostID, completed)
+	return err
+}
+
+func (s *Service) reconcileNativeUpdates(ctx context.Context, hostID string) {
+	needed, err := s.store.NativeUpdateNeedsReconcile(ctx, hostID)
+	if err != nil || !needed || s.hosts == nil {
+		return
+	}
+	snap, err := s.nativeAgentSnapshot(ctx, hostID)
+	if err != nil {
+		return
+	}
+	if err := s.applyNativeUpdateRecord(ctx, hostID, snap); err != nil && ctx.Err() == nil {
+		slog.Warn("核对 Agent 更新时间失败", "host_id", hostID, "error", err)
+	}
 }
 
 func (s *Service) processNativeAgent(ctx context.Context, task storage.Task) {
@@ -495,9 +525,20 @@ func (s *Service) monitorNativeAgent(ctx context.Context, task storage.Task) {
 		if ctx.Err() != nil || !s.taskActive(task) {
 			return
 		}
-		if err == nil && nativeAgentRestarted(before, after) {
-			s.set(task, "succeeded", "")
-			return
+		if err == nil {
+			if after.UpdatedAt != nil {
+				// 新版 Agent 只认成功更新记录，普通重启或回滚不再误判成功。
+				if err := s.applyNativeUpdateRecord(ctx, task.HostID, after); err != nil && ctx.Err() == nil {
+					slog.Warn("核对 Agent 更新时间失败", "host_id", task.HostID, "error", err)
+				}
+				if !s.taskActive(task) {
+					return
+				}
+			} else if before.UpdatedAt == nil && nativeAgentRestarted(before, after) {
+				// 仅对未提供新字段的旧 Agent 保持历史远程更新兼容逻辑。
+				s.set(task, "succeeded", "")
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():
