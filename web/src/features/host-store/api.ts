@@ -1,6 +1,6 @@
 import { apiRequest } from '../../lib/api-client'
 import { appKey, normalizeNativeStatus } from './rules'
-import type { AppAction, AppActionResponse, ExecutionTask, AppConfig, AppRef, AppStatus, AuthStatus, CatalogApp, CatalogSource, ControllerInfo, DockerInventory, Host, HostSnapshot, AdapterTypesResponse } from './types'
+import type { AppAction, AppActionResponse, AppInstallResult, ExecutionTask, AppConfig, AppRef, AppStatus, AuthStatus, CatalogApp, CatalogSource, ControllerInfo, DockerInventory, Host, HostSnapshot, AdapterTypesResponse } from './types'
 
 export function getAuthStatus() {
   return apiRequest<AuthStatus>('/api/v1/auth/status')
@@ -97,6 +97,14 @@ export function executeAppAction(hostId: string, action: AppAction, payload: App
   return apiRequest<AppActionResponse>(
     '/api/v1/hosts/' + encodeURIComponent(hostId) + '/apps/' + action,
     { method: 'POST', body: payload }
+  )
+}
+
+// 初始化凭据必须由页面直接请求，不进入通用 Query 缓存或任务状态。
+export function getAppInstallResult(hostId: string, app: AppRef) {
+  return apiRequest<AppInstallResult>(
+    '/api/v1/hosts/' + encodeURIComponent(hostId) + '/apps/install_result',
+    { method: 'POST', timeoutMs: 25_000, body: { source_id: app.source_id, app_id: app.app_id } }
   )
 }
 

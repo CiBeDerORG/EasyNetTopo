@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 )
 
 type AppError struct {
@@ -16,9 +17,9 @@ type AppError struct {
 
 func (e *AppError) Error() string { return e.Message }
 
-// AppAction 仅允许经现有主机绑定和固定 TLS 身份发送这三个应用操作。
+// AppAction 仅允许经现有主机绑定发送受控应用操作。
 func (s *Service) AppAction(ctx context.Context, hostID, name string, body any) (json.RawMessage, error) {
-	if name != "status" && name != "install" && name != "update" && name != "uninstall" && name != "adopt" && name != "force_update" {
+	if name != "status" && name != "install" && name != "update" && name != "uninstall" && name != "adopt" && name != "force_update" && name != "install_result" {
 		return nil, errors.New("未知应用动作")
 	}
 	h, err := s.hosts.Get(ctx, hostID)
@@ -32,6 +33,10 @@ func (s *Service) AppAction(ctx context.Context, hostID, name string, body any) 
 	token, err := s.hosts.Credentials(ctx, h)
 	if err != nil {
 		return nil, err
+	}
+	if name == "install_result" {
+		// 单独查询允许 Agent 完成有界的容器核验，不改变其他请求超时。
+		client.http.Timeout = 20 * time.Second
 	}
 	return client.request(ctx, http.MethodPost, "/v1/apps/"+name, body, s.db.ControllerID(), token)
 }

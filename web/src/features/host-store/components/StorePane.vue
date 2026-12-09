@@ -37,6 +37,7 @@ const emit = defineEmits<{
   configure: [app: CatalogApp]
   action: [app: CatalogApp, action: AppAction]
   info: [app: CatalogApp]
+  'install-result': [app: CatalogApp]
   'resolve-task': [task: ExecutionTask]
   'agent-update': [action: AgentUpdateAction]
 }>()
@@ -237,6 +238,7 @@ function appPorts(app: CatalogApp): DockerPort[] {
             @configure="$emit('configure', app)"
             @action="$emit('action', app, $event)"
             @info="$emit('info', app)"
+            @install-result="$emit('install-result', app)"
             @resolve="resolveAppTask(app)"
           />
         </template>

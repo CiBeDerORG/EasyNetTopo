@@ -21,6 +21,7 @@ defineEmits<{
   configure: []
   action: [action: AppAction]
   info: []
+  'install-result': []
   resolve: []
 }>()
 
@@ -131,6 +132,7 @@ const resultLabel = computed(() => {
         <el-button v-if="permissions.showForceUpdate" size="small" type="warning" :disabled="busy || !permissions.canForceUpdate" @click="$emit('action', 'force_update')">
           <el-icon><Lightning /></el-icon>强制更新
         </el-button>
+        <el-button v-if="status?.install_result_available && status.managed && status.allowed && !status.external && status.state === 'running' && status.result === 'succeeded'" size="small" plain :disabled="busy || blocked" @click="$emit('install-result')">初始化信息</el-button>
         <el-button v-if="permissions.showUninstall" size="small" type="danger" plain :disabled="busy || !permissions.canUninstall" @click="$emit('action', 'uninstall')">
           <el-icon><Delete /></el-icon>卸载
         </el-button>

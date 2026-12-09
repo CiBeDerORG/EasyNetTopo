@@ -79,7 +79,13 @@ export type CatalogApp = {
   manifest_sha256: string
 }
 export type AppRef = { source_id: string; app_id: string }
+export type AppInstallResult = {
+  auth: { provider: string; state: 'pending_setup' | 'initialized'; setup_token?: string }
+  access_url: string
+  setup_url?: string
+}
 export type AppStatus = AppRef & {
+  install_result_available?: boolean
   managed: boolean
   allowed: boolean
   external?: boolean
@@ -116,7 +122,7 @@ export type ConfigField = {
   max_length?: number
 }
 export type AppConfig = { revision: string; config: ConfigField[] }
-export type AppActionResponse = { action?: string; result?: string; message?: string; accepted?: boolean; tasks?: ExecutionTask[] }
+export type AppActionResponse = { install_result_available?: boolean; action?: string; result?: string; message?: string; accepted?: boolean; tasks?: ExecutionTask[] }
 export type AppPermissions = {
   showInstall: boolean
   canInstall: boolean
