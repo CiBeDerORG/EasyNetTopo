@@ -206,6 +206,11 @@ func resolveConfiguration(raw []byte, resources []packagebuilder.Resource) ([]by
 			if f["required"] == true && (f["custom_input"] == false || !editable) && f["default"] == "" && f["generated_by_script"] != true {
 				return nil, nil, nil, nil, errors.New("必填只读字段缺少默认值或生成机制")
 			}
+			if f["type"] == "port_ranges" {
+				if err := ValidatePortRanges(f["default"].(string)); err != nil {
+					return nil, nil, nil, nil, err
+				}
+			}
 			f["editable"] = editable
 			f["target"] = def.target
 			value := fmt.Sprint(f["default"])
@@ -233,6 +238,10 @@ func resolveConfiguration(raw []byte, resources []packagebuilder.Resource) ([]by
 			if k != "custom_input" && k != "options" && k != "visible_when" {
 				item[k] = v
 			}
+		}
+		// v2 的范围字段在 v1 语义视图中仍是单行字符串，实际定义和 Agent 包保持原类型。
+		if item["type"] == "port_ranges" {
+			item["type"] = "string"
 		}
 		normalized = append(normalized, item)
 	}

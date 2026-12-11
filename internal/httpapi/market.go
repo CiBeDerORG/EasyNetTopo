@@ -51,6 +51,9 @@ func catalogConfigFieldInputAllowed(key string, field map[string]any, fields map
 	if field["custom_input"] == false || field["editable"] == false || !catalogConfigFieldVisible(field, fields, config) {
 		return false
 	}
+	if field["type"] == "port_ranges" && catalog.ValidatePortRanges(config[key]) != nil {
+		return false
+	}
 	if rawOptions, ok := field["options"].([]any); ok {
 		value, supplied := config[key]
 		if !supplied {

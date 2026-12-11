@@ -6,6 +6,28 @@ export function isConfigFieldVisible(field: ConfigField, values: Record<string, 
   return String(values[condition.field] ?? '') === condition.equals
 }
 
+// 单个端口或闭区间；空值表示关闭额外映射。与 Agent 和 Deploy 使用相同的限制。
+export function inspectPortRanges(value: string): { count: number; error: string } {
+  if (!value) return { count: 0, error: '' }
+  if (value.length > 1200) return { count: 0, error: '端口范围配置过长' }
+  const ports = new Set<number>()
+  for (const token of value.split(',')) {
+    if (!/^[1-9][0-9]{0,4}(-[1-9][0-9]{0,4})?$/.test(token)) {
+      return { count: 0, error: '请填写有效的起始和结束端口' }
+    }
+    const [first, last] = token.split('-')
+    const start = Number(first)
+    const end = last === undefined ? start : Number(last)
+    if (start > end || end > 65535) return { count: 0, error: '端口必须在 1～65535 之间且结束端口不小于起始端口' }
+    if (end - start + 1 + ports.size > 100) return { count: 0, error: '最多允许映射 100 个端口' }
+    for (let port = start; port <= end; port++) {
+      if (ports.has(port)) return { count: 0, error: '端口范围不能重复' }
+      ports.add(port)
+    }
+  }
+  return { count: ports.size, error: '' }
+}
+
 // 应用清单字段由后端校验来源。这里在提交前提供即时、明确的输入反馈。
 export function validateAppConfig(
   fields: ConfigField[],
@@ -36,6 +58,12 @@ export function validateAppConfig(
     }
     if (field.max_length !== undefined && length > field.max_length) {
       errors[field.key] = label + '最多允许 ' + field.max_length + ' 个字符'
+      continue
+    }
+
+    if (field.type === 'port_ranges') {
+      const result = inspectPortRanges(value)
+      if (result.error) errors[field.key] = result.error
       continue
     }
 

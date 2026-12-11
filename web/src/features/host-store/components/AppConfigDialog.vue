@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { validateAppConfig, appConfigInput, isConfigFieldVisible } from '../validation'
 import type { CatalogApp, ConfigField, Host } from '../types'
+import PortRangesInput from './PortRangesInput.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -76,6 +77,11 @@ function submit() {
             :value="option.value"
           />
         </el-select>
+        <PortRangesInput
+          v-else-if="field.type === 'port_ranges'"
+          v-model="values[field.key]"
+          :disabled="saving || field.editable === false"
+        />
         <el-input
           v-else
           v-model="values[field.key]"
