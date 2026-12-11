@@ -111,6 +111,39 @@ func appAction(w http.ResponseWriter, r *http.Request, hostID, name string, serv
 		}
 		writeAppInstallResult(w, r, hostID, req, service)
 		return
+	case "port_config":
+		var req marketRef
+		if !decode(&req) {
+			http.Error(w, "无效的应用标识", 400)
+			return
+		}
+		if !marketActionAllowed(req.App, name) {
+			http.Error(w, "控制端自身不支持端口编辑", 403)
+			return
+		}
+		body = req
+	case "configure_ports":
+		var req struct {
+			marketRef
+			Revision string            `json:"revision"`
+			Config   map[string]string `json:"config"`
+		}
+		if !decode(&req) || len(req.Revision) != 64 || len(req.Config) == 0 || len(req.Config) > 120 {
+			http.Error(w, "无效的端口配置参数", 400)
+			return
+		}
+		if !marketActionAllowed(req.App, name) {
+			http.Error(w, "控制端自身不支持端口编辑", 403)
+			return
+		}
+		for _, value := range req.Config {
+			if catalog.ValidatePortRanges(value) != nil {
+				http.Error(w, "端口范围无效", 422)
+				return
+			}
+		}
+		// 不读取最新源或下发新包；Agent 使用已安装摘要及配置修订号验证写入。
+		body = req
 	case "status":
 		var req struct {
 			Apps           []marketRef `json:"apps"`

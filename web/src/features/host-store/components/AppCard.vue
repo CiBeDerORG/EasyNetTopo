@@ -19,6 +19,7 @@ const props = defineProps<{
 
 defineEmits<{
   configure: []
+  'edit-ports': []
   action: [action: AppAction]
   info: []
   'install-result': []
@@ -64,7 +65,7 @@ const publishedPorts = computed(() => uniquePublishedPorts(props.ports))
 const resultLabel = computed(() => {
   if (props.task) return ''
   if (!props.status?.result) return ''
-  const action = ({ install: '安装', update: '更新', uninstall: '卸载', adopt: '接管' } as Record<string, string>)[props.status.action || ''] || '操作'
+  const action = ({ install: '安装', update: '更新', uninstall: '卸载', adopt: '接管', configure_ports: '端口配置' } as Record<string, string>)[props.status.action || ''] || '操作'
   const result = ({ running: '进行中', succeeded: '成功', failed: '失败', unknown: '结果未知' } as Record<string, string>)[props.status.result] || props.status.result
   return '最近' + action + ' · ' + result + (props.status.message ? ' · ' + props.status.message : '')
 })
@@ -132,6 +133,7 @@ const resultLabel = computed(() => {
         <el-button v-if="permissions.showForceUpdate" size="small" type="warning" :disabled="busy || !permissions.canForceUpdate" @click="$emit('action', 'force_update')">
           <el-icon><Lightning /></el-icon>强制更新
         </el-button>
+        <el-button v-if="app.app_id !== 'easynettopo' && status?.port_config_available && status.managed && status.allowed && !status.external && status.state === 'running'" size="small" plain :loading="loadingConfig" :disabled="busy || blocked || loadingConfig || status.result === 'running'" @click="$emit('edit-ports')">端口配置</el-button>
         <el-button v-if="status?.install_result_available && status.managed && status.allowed && !status.external && status.state === 'running' && status.result === 'succeeded'" size="small" plain :disabled="busy || blocked" @click="$emit('install-result')">初始化信息</el-button>
         <el-button v-if="permissions.showUninstall" size="small" type="danger" plain :disabled="busy || !permissions.canUninstall" @click="$emit('action', 'uninstall')">
           <el-icon><Delete /></el-icon>卸载

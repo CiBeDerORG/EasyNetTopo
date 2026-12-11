@@ -85,6 +85,7 @@ export type AppInstallResult = {
   setup_url?: string
 }
 export type AppStatus = AppRef & {
+  port_config_available?: boolean
   install_result_available?: boolean
   managed: boolean
   allowed: boolean
@@ -103,7 +104,7 @@ export type AdapterType = { type: string; enabled: boolean; capabilities: string
 export type AdapterTypesResponse = { agent_id: string; types: AdapterType[] }
 export type AgentUpdateAction = 'update' | 'force-update'
 export type AgentMaintenanceState = { state: 'waiting' | 'timeout'; action: AgentUpdateAction }
-export type AppAction = 'install' | 'update' | 'uninstall' | 'adopt' | 'force_update'
+export type AppAction = 'install' | 'update' | 'uninstall' | 'adopt' | 'force_update' | 'configure_ports'
 export type ConfigField = {
   custom_input?: boolean
   options?: Array<{ label: string; value: string }>
