@@ -19,6 +19,7 @@ import {
   deleteSource,
   executeAppAction,
   getAppConfig,
+  getAppPortConfig,
   getAppInstallResult,
   getAuthStatus,
   getControllerInfo,
@@ -327,7 +328,7 @@ let hostContextVersion = 0
 const dataManagementDialogOpen = ref(false)
 const dataClearBusy = ref<'' | 'nodes' | 'devices'>('')
 const configDialogOpen = ref(false)
-const configState = ref<{ host: Host; app: CatalogApp; config: AppConfig } | null>(null)
+const configState = ref<{ host: Host; app: CatalogApp; config: AppConfig; editPorts?: boolean } | null>(null)
 
 const configApp = computed(() => configState.value?.app || null)
 const configRevision = computed(() => configState.value?.config.revision || '')
@@ -510,7 +511,7 @@ function errorMessage(error: unknown) {
   return formatApiError(error)
 }
 function actionName(action: AppAction) {
-  return ({ install: '安装', update: '更新', uninstall: '卸载', adopt: '接管', force_update: '强制更新' } as Record<AppAction, string>)[action]
+  return ({ install: '安装', update: '更新', uninstall: '卸载', adopt: '接管', force_update: '强制更新', configure_ports: '端口配置' } as Record<AppAction, string>)[action]
 }
 function stateName(state: string) {
   return ({
@@ -729,7 +730,7 @@ async function removeSource(source: CatalogSource) {
   }
 }
 
-async function openInstallConfig(app: CatalogApp) {
+async function openInstallConfig(app: CatalogApp, editPorts = false) {
   if (app.app_id === 'easynettopo') return
   const host = selectedHost.value
   if (!host?.agent_id) {
@@ -737,15 +738,16 @@ async function openInstallConfig(app: CatalogApp) {
     return
   }
   if (loadingConfig.value?.host.id === host.id && appKey(loadingConfig.value.app) === appKey(app)) return
+  if (editPorts && !actionAllowed(app, 'configure_ports')) return
   const request = { host, app }
   loadingConfig.value = request
   try {
-    const config = await getAppConfig(app)
+    const config = editPorts ? await getAppPortConfig(host.id, app) : await getAppConfig(app)
     if (loadingConfig.value !== request) return
-    configState.value = { host, app, config }
+    configState.value = { host, app, config, editPorts }
     configDialogOpen.value = true
   } catch (error) {
-    if (loadingConfig.value === request) ElMessage.error('无法读取安装配置：' + errorMessage(error))
+    if (loadingConfig.value === request) ElMessage.error('无法读取配置：' + errorMessage(error))
   } finally {
     if (loadingConfig.value === request) loadingConfig.value = null
   }
@@ -764,7 +766,8 @@ function actionAllowed(app: CatalogApp, action: AppAction) {
     update: permissions.canUpdate,
     uninstall: permissions.canUninstall,
     adopt: permissions.canAdopt,
-    force_update: permissions.canForceUpdate
+    force_update: permissions.canForceUpdate,
+    configure_ports: !!row?.port_config_available && row.managed && row.allowed && !row.external && row.state === 'running' && row.result !== 'running' && app.app_id !== 'easynettopo'
   }[action]
 }
 
@@ -810,7 +813,7 @@ async function runAppAction(
       if (contextVersion !== hostContextVersion || !actionAllowed(app, action)) return
     }
     setRecovered(host.id, key, false)
-    const payload = action === 'install' && install
+    const payload = (action === 'install' || action === 'configure_ports') && install
       ? { source_id: app.source_id, app_id: app.app_id, revision: install.revision, config: install.config }
       : action === 'install' || action === 'update' || action === 'adopt' || action === 'force_update'
         ? { source_id: app.source_id, app_id: app.app_id, revision: app.revision }
@@ -871,7 +874,7 @@ async function runAppAction(
 async function submitInstallConfig(payload: { revision: string; config: Record<string, string> }) {
   const state = configState.value
   if (!configDialogOpen.value || !state || state.config.revision !== payload.revision) return
-  await runAppAction(state.host, state.app, 'install', payload)
+  await runAppAction(state.host, state.app, state.editPorts ? 'configure_ports' : 'install', payload)
 }
 
 function showAppInfo(app: CatalogApp) {
@@ -1086,6 +1089,7 @@ async function logout() {
           @agent-update="requestAgentUpdate"
           @filter-change="ui.appFilter = $event"
           @configure="openInstallConfig"
+          @edit-ports="app => openInstallConfig(app, true)"
           @action="handleAppAction"
           @info="showAppInfo"
           @install-result="handleInstallResult"
@@ -1126,6 +1130,7 @@ async function logout() {
       :app="configApp"
       :revision="configRevision"
       :fields="configFields"
+      :edit-ports="configState?.editPorts"
       :saving="!!configState && actionBusyKeys.has(configState.host.id + '|' + appKey(configState.app))"
       @submit="submitInstallConfig"
     />

@@ -4,11 +4,13 @@ on:
   push:
     paths:
       - 'internal/hosts/**'
+      - 'internal/httpapi/**'
       - 'internal/storage/**'
       - '.github/workflows/real-agent-integration.yml'
   pull_request:
     paths:
       - 'internal/hosts/**'
+      - 'internal/httpapi/**'
       - 'internal/storage/**'
       - '.github/workflows/real-agent-integration.yml'
 
@@ -27,7 +29,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: CiBeDerORG/EasyHostAgent
-          ref: 87d7f9e387435a7ba0301af4b4f1d9de2b270feb
+          ref: 3c90016d0ead9cd01998f7f4dfc4b8c1ff7a48b8
           path: integration-agent
           persist-credentials: false
       - name: Install Go toolchain
@@ -42,3 +44,47 @@ jobs:
         env:
           EASYNETTOPO_TEST_AGENT_BINARY: ${{ runner.temp }}/easyhostagent-integration
         run: go test -race -count=1 -timeout=90s -v -run '^TestRealAgent(Interop|HTTPInterop)$' ./internal/hosts
+
+  real-port-config:
+    name: 真实 DSH 端口配置跨仓库验收
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned EasyHostAgent
+        uses: actions/checkout@v4
+        with:
+          repository: CiBeDerORG/EasyHostAgent
+          ref: 3c90016d0ead9cd01998f7f4dfc4b8c1ff7a48b8
+          path: integration-agent
+          persist-credentials: false
+      - name: Checkout pinned Deploy
+        uses: actions/checkout@v4
+        with:
+          repository: CiBeDerORG/deploy
+          ref: 9d3581e36e2ad0d7c5cb05dc37808f4ee9bc497b
+          path: integration-deploy
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build real Agent
+        working-directory: integration-agent
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/easyhostagent-port-integration" ./cmd/easyhostagent
+      - name: Build controller integration test
+        run: go test -c -o "$RUNNER_TEMP/easynettopo-port-integration" ./internal/hosts
+      - name: Run isolated real Docker lifecycle via paired controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y acl
+          fi
+          sudo env EASYNETTOPO_TEST_AGENT_BINARY="$RUNNER_TEMP/easyhostagent-port-integration" \
+            EASYNETTOPO_TEST_DEPLOY_ROOT="$GITHUB_WORKSPACE/integration-deploy" \
+            EASYNETTOPO_TEST_DEPLOY_REVISION="9d3581e36e2ad0d7c5cb05dc37808f4ee9bc497b" \
+            "$RUNNER_TEMP/easynettopo-port-integration" -test.v -test.run '^TestRealAgentPortConfigInterop$' -test.timeout=18m
+      - name: Clean isolated DSH container
+        if: always()
+        run: docker rm -f deepseek-harness >/dev/null 2>&1 || true

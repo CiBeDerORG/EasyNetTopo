@@ -19,7 +19,7 @@ func (e *AppError) Error() string { return e.Message }
 
 // AppAction 仅允许经现有主机绑定发送受控应用操作。
 func (s *Service) AppAction(ctx context.Context, hostID, name string, body any) (json.RawMessage, error) {
-	if name != "status" && name != "install" && name != "update" && name != "uninstall" && name != "adopt" && name != "force_update" && name != "install_result" {
+	if name != "status" && name != "install" && name != "update" && name != "uninstall" && name != "adopt" && name != "force_update" && name != "install_result" && name != "port_config" && name != "configure_ports" {
 		return nil, errors.New("未知应用动作")
 	}
 	h, err := s.hosts.Get(ctx, hostID)
@@ -34,7 +34,7 @@ func (s *Service) AppAction(ctx context.Context, hostID, name string, body any) 
 	if err != nil {
 		return nil, err
 	}
-	if name == "install_result" {
+	if name == "install_result" || name == "port_config" || name == "configure_ports" {
 		// 单独查询允许 Agent 完成有界的容器核验，不改变其他请求超时。
 		client.http.Timeout = 20 * time.Second
 	}

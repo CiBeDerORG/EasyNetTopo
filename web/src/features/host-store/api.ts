@@ -100,6 +100,14 @@ export function executeAppAction(hostId: string, action: AppAction, payload: App
   )
 }
 
+// 只查询已安装包声明的端口字段，值来自目标主机，而不是最新源的默认值。
+export function getAppPortConfig(hostId: string, app: AppRef) {
+  return apiRequest<AppConfig>(
+    '/api/v1/hosts/' + encodeURIComponent(hostId) + '/apps/port_config',
+    { method: 'POST', timeoutMs: 25_000, body: { source_id: app.source_id, app_id: app.app_id } }
+  )
+}
+
 // 初始化凭据必须由页面直接请求，不进入通用 Query 缓存或任务状态。
 export function getAppInstallResult(hostId: string, app: AppRef) {
   return apiRequest<AppInstallResult>(

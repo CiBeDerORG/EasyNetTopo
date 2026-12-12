@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { validateAppConfig, appConfigInput, isConfigFieldVisible } from '../validation'
 import type { CatalogApp, ConfigField, Host } from '../types'
+import PortRangesInput from './PortRangesInput.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -11,6 +12,7 @@ const props = defineProps<{
   revision: string
   fields: ConfigField[]
   saving: boolean
+  editPorts?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -42,7 +44,7 @@ function submit() {
   errors.value = validateAppConfig(props.fields, values.value)
   const firstError = Object.values(errors.value)[0]
   if (firstError) {
-    ElMessage.warning('请检查安装配置：' + firstError)
+    ElMessage.warning('请检查配置：' + firstError)
     return
   }
   emit('submit', { revision: props.revision, config: appConfigInput(props.fields, values.value) })
@@ -50,11 +52,12 @@ function submit() {
 </script>
 
 <template>
-  <el-dialog :model-value="modelValue" :title="'安装配置 · ' + (app?.name || '')"
+  <el-dialog :model-value="modelValue" :title="(editPorts ? '端口配置 · ' : '安装配置 · ') + (app?.name || '')"
     width="min(600px, calc(100vw - 28px))" append-to-body :close-on-click-modal="false"
     @update:model-value="emit('update:modelValue', $event)">
     <p v-if="host" class="config-target">目标主机 <strong>{{ host.name }}</strong>（{{ host.endpoint }}）</p>
-    <p class="config-intro">以下参数由应用清单定义。密钥只会提交给 EasyNetTopo 服务端，并通过已配对 Agent 发送给目标主机。</p>
+    <p v-if="editPorts" class="config-intro">正在编辑目标主机的实际配置。保存后会短暂重建容器，不拉取新镜像；原有数据和认证信息保留。删除全部范围将关闭额外端口。</p>
+    <p v-else class="config-intro">以下参数由应用清单定义。密钥只会提交给 EasyNetTopo 服务端，并通过已配对 Agent 发送给目标主机。</p>
     <el-form v-if="visibleFields.length" label-position="top">
       <el-form-item v-for="field in visibleFields" :key="field.key" :label="field.label" :required="field.required" :error="errors[field.key]">
         <el-select v-if="field.type === 'boolean'" v-model="values[field.key]" :disabled="saving || field.editable === false" class="full-width">
@@ -76,6 +79,11 @@ function submit() {
             :value="option.value"
           />
         </el-select>
+        <PortRangesInput
+          v-else-if="field.type === 'port_ranges'"
+          v-model="values[field.key]"
+          :disabled="saving || field.editable === false"
+        />
         <el-input
           v-else
           v-model="values[field.key]"
@@ -101,7 +109,7 @@ function submit() {
     <el-empty v-else description="该应用无需额外配置" :image-size="70" />
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="saving" :disabled="saving" @click="submit">确认安装</el-button>
+      <el-button type="primary" :loading="saving" :disabled="saving" @click="submit">{{ editPorts ? '保存并重建' : '确认安装' }}</el-button>
     </template>
   </el-dialog>
 </template>

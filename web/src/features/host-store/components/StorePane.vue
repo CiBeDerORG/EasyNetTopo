@@ -35,6 +35,7 @@ const emit = defineEmits<{
   'filter-change': [filter: AppFilter]
   settings: []
   configure: [app: CatalogApp]
+  'edit-ports': [app: CatalogApp]
   action: [app: CatalogApp, action: AppAction]
   info: [app: CatalogApp]
   'install-result': [app: CatalogApp]
@@ -236,6 +237,7 @@ function appPorts(app: CatalogApp): DockerPort[] {
             :loading-config="loadingConfigKey === appKey(app)"
             :busy="busyKeys.has(host.id + '|' + appKey(app)) || pendingKey === appKey(app) || agentMaintenance?.state === 'waiting' || taskActive(agentExecution) || appExecuting(app)"
             @configure="$emit('configure', app)"
+            @edit-ports="$emit('edit-ports', app)"
             @action="$emit('action', app, $event)"
             @info="$emit('info', app)"
             @install-result="$emit('install-result', app)"

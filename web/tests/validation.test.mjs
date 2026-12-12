@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { validateAppConfig, appConfigInput } from '../src/features/host-store/validation.ts'
+import { validateAppConfig, appConfigInput, inspectPortRanges } from '../src/features/host-store/validation.ts'
 
 function field(key, type, extra = {}) {
   return { key, label: key, type, required: true, ...extra }
@@ -97,4 +97,16 @@ test('单选 options 校验值来源，条件字段只校验和提交当前角�
 test('number 与 Agent 保持整数契约，密钥空格原样保留', () => {
   assert.ok(validateAppConfig([{ key: 'COUNT', label: '数量', type: 'number', required: true }], { COUNT: '1.5' }).COUNT)
   assert.deepEqual(validateAppConfig([{ key: 'SECRET', type: 'secret', required: true }], { SECRET: ' ' }), {})
+})
+
+test('通用端口范围支持单端口、多区间和空值，拒绝重叠与越界', () => {
+  const fields = [{ key: 'EXTRA_PORTS', type: 'port_ranges', label: '调试端口', required: false }]
+  for (const value of ['', '3000', '3000,18000-18049', '65436-65535']) {
+    assert.deepEqual(validateAppConfig(fields, { EXTRA_PORTS: value }), {})
+    assert.equal(appConfigInput(fields, { EXTRA_PORTS: value }).EXTRA_PORTS, value)
+  }
+  assert.equal(inspectPortRanges('3000,18000-18049').count, 51)
+  for (const value of ['-', '0', '65536', '01', '3000-3100', '3000-3010,3005', '3001-3000', '3000,', '3000:3000']) {
+    assert.ok(validateAppConfig(fields, { EXTRA_PORTS: value }).EXTRA_PORTS, value)
+  }
 })
