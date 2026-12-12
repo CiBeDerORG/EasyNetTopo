@@ -118,7 +118,7 @@ func TestResolveHookTargetsAcceptsNativeAgentWithoutCatalogEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(targets) != 1 || targets[0].SourceID != storage.NativeAgentSourceID ||
-		targets[0].AppID != storage.NativeAgentAppID || targets[0].Action != "update" {
+		targets[0].AppID != storage.NativeAgentAppID || targets[0].Action != "force-update" {
 		t.Fatalf("native Agent target: %+v", targets)
 	}
 }

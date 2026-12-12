@@ -459,8 +459,8 @@ func (s *Service) processNativeAgent(ctx context.Context, task storage.Task) {
 		s.fail(ctx, task, "无法准备 Agent 更新前状态")
 		return
 	}
-	// 先持久化 running 和基线，再下发一次固定的 Release 强制更新指令。
-	// 更新失败不能退回 queued，否则网络丢包可能导致重复更新。
+	// 先持久化 running 和基线，再按任务动作下发固定的 Release 更新指令。
+	// 强制更新会替换远端旧维护任务；更新失败不能退回 queued，避免网络丢包后重复执行。
 	task.Message = nativeBaselinePrefix + string(baseline)
 	if !s.set(task, "running", task.Message) {
 		return
@@ -469,7 +469,7 @@ func (s *Service) processNativeAgent(ctx context.Context, task storage.Task) {
 		return
 	}
 	updateCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	raw, err := s.hosts.NativeAgentUpdate(updateCtx, task.HostID, "force-update")
+	raw, err := s.hosts.NativeAgentUpdate(updateCtx, task.HostID, task.Action)
 	cancel()
 	if ctx.Err() != nil || !s.taskActive(task) {
 		return
@@ -492,7 +492,7 @@ func (s *Service) processNativeAgent(ctx context.Context, task storage.Task) {
 		State  string `json:"state"`
 		Action string `json:"action"`
 	}
-	if json.Unmarshal(raw, &ack) != nil || ack.State != "queued" || ack.Action != "force-update" {
+	if json.Unmarshal(raw, &ack) != nil || ack.State != "queued" || ack.Action != task.Action {
 		s.set(task, "interrupted", "Agent 原生更新回执与请求不匹配")
 		return
 	}

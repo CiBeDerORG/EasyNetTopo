@@ -364,37 +364,44 @@ func hostRoutes(mux *http.ServeMux, db *storage.Store, service *hosts.Service, c
 			if !mutation(w, r) {
 				return
 			}
+			if taskSvc == nil {
+				jsonReply(w, http.StatusServiceUnavailable, map[string]string{
+					"code": "task_scheduler_unavailable", "message": "原生 Agent 更新任务调度器不可用",
+				})
+				return
+			}
 			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 			defer cancel()
-			queued, err := service.NativeAgentUpdate(ctx, parts[0], parts[2])
+			registered, err := service.Get(ctx, parts[0])
 			if errors.Is(err, storage.ErrHostNotFound) {
 				http.NotFound(w, r)
 				return
 			}
 			if err != nil {
-				code, message := "agent_update_unavailable",
-					"无法向 Agent 发送更新任务。请检查网络连接及目标主机上的 Agent 服务。"
-				switch {
-				case errors.Is(err, hosts.ErrAgentUpdateUnsupported):
-					code, message = "agent_update_unsupported",
-						"目标 Agent 版本过旧，不支持远程更新。请先在该主机终端从最新 deploy main 执行 sudo bash deploy.sh easyhostagent update，再重试。"
-				case errors.Is(err, hosts.ErrAgentUpdateEnvironment):
-					code, message = "agent_update_environment",
-						"Agent 已收到指令，但本机原生部署目录权限、安装标记或 systemd-run 不满足更新要求。请在目标主机检查相关路径与系统日志。"
-				case errors.Is(err, hosts.ErrAgentUpdateUnauthorized):
-					code, message = "agent_update_authorization",
-						"Agent 拒绝当前配对授权，请检查主机配对状态，必要时重新配对。"
-				case errors.Is(err, hosts.ErrAgentUpdateBusy):
-					code, message = "agent_update_busy",
-						"Agent 正在执行其他应用操作，请在操作完成后重试。"
-				}
-				jsonReply(w, http.StatusBadGateway, map[string]string{"code": code, "message": message})
+				jsonReply(w, http.StatusServiceUnavailable, map[string]string{
+					"code": "host_unavailable", "message": "无法读取目标主机记录",
+				})
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write(queued)
+			if registered.AgentID == "" {
+				jsonReply(w, http.StatusConflict, map[string]string{
+					"code": "agent_not_paired", "message": "目标主机尚未配对 EasyHostAgent",
+				})
+				return
+			}
+			created, err := taskSvc.Enqueue(ctx, "manual", []storage.TaskTarget{{
+				HostID: parts[0], SourceID: storage.NativeAgentSourceID,
+				AppID: storage.NativeAgentAppID, Action: parts[2],
+			}})
+			if err != nil {
+				jsonReply(w, http.StatusServiceUnavailable, map[string]string{
+					"code": "agent_update_enqueue_failed", "message": "创建 EasyHostAgent 更新任务失败",
+				})
+				return
+			}
+			jsonReply(w, http.StatusAccepted, map[string]any{
+				"accepted": true, "state": "queued", "action": parts[2], "tasks": created,
+			})
 			return
 		}
 		if len(parts) == 3 && parts[1] == "apps" && catalogSvc != nil {

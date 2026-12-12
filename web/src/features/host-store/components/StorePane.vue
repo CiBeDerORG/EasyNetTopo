@@ -29,6 +29,7 @@ const props = defineProps<{
   agentMaintenance: AgentMaintenanceState | null
   agentUpdateBusy: boolean
   agentCanUpdate: boolean
+  agentCanForceUpdate: boolean
 }>()
 
 const emit = defineEmits<{
@@ -222,6 +223,7 @@ function appPorts(app: CatalogApp): DockerPort[] {
             :maintenance="agentMaintenance"
             :busy="agentUpdateBusy"
             :can-update="agentCanUpdate"
+            :can-force-update="agentCanForceUpdate"
             @update="$emit('agent-update', $event)"
             @resolve="blockedAgentTask && $emit('resolve-task', blockedAgentTask)"
           />

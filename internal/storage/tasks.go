@@ -215,7 +215,9 @@ func (s *TaskStore) Enqueue(ctx context.Context, trigger string, targets []TaskT
 	}
 	seen := make(map[string]bool)
 	for _, target := range targets {
-		if target.HostID == "" || target.SourceID == "" || target.AppID == "" || target.Action != "update" {
+		validAction := target.Action == "update" ||
+			(target.SourceID == NativeAgentSourceID && target.AppID == NativeAgentAppID && target.Action == "force-update")
+		if target.HostID == "" || target.SourceID == "" || target.AppID == "" || !validAction {
 			return nil, errors.New("不支持的任务目标")
 		}
 		key := target.HostID + "|" + target.SourceID + "|" + target.AppID
@@ -289,7 +291,7 @@ func (s *TaskStore) ListLatest(ctx context.Context) ([]Task, error) {
 func (s *TaskStore) PendingHosts(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT host_id FROM execution_tasks
 		WHERE type='application' AND (state IN ('queued','preparing','running')
-		OR (state='interrupted' AND source_id=? AND app_id=? AND action='update'))
+		OR (state='interrupted' AND source_id=? AND app_id=? AND action IN ('update','force-update')))
 		ORDER BY host_id`, NativeAgentSourceID, NativeAgentAppID)
 	if err != nil {
 		return nil, err
@@ -420,10 +422,23 @@ func updateParentSummary(ctx context.Context, tx *sql.Tx, parentID, now string) 
 // 新任务只替换同一主机、同一应用源和 app_id 的未结束更新任务。
 // interrupted 不会自动取消：远端执行结果未知时，仍必须保留主机安全阻塞。
 func cancelSupersededTasks(ctx context.Context, tx *sql.Tx, target TaskTarget, now string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT parent_id FROM execution_tasks
-		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action=?
-		AND state IN ('queued','preparing','running')`,
-		target.HostID, target.SourceID, target.AppID, target.Action)
+	nativeAgent := target.SourceID == NativeAgentSourceID && target.AppID == NativeAgentAppID
+	actionFilter := "action=?"
+	states := "'queued','preparing','running'"
+	args := []any{target.HostID, target.SourceID, target.AppID, target.Action}
+	if nativeAgent {
+		// 原生 Agent 的普通/强制更新属于同一维护任务；强制更新还可以
+		// 取代 interrupted 记录，因为它会在远端停止旧 systemd/launchd 任务。
+		actionFilter = "action IN ('update','force-update')"
+		args = []any{target.HostID, target.SourceID, target.AppID}
+		if target.Action == "force-update" {
+			states += ",'interrupted'"
+		}
+	}
+	query := fmt.Sprintf(`SELECT DISTINCT parent_id FROM execution_tasks
+		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND %s
+		AND state IN (%s)`, actionFilter, states)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -450,11 +465,15 @@ func cancelSupersededTasks(ctx context.Context, tx *sql.Tx, target TaskTarget, n
 	if len(parentIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE execution_tasks
+	updateQuery := fmt.Sprintf(`UPDATE execution_tasks
 		SET state='cancelled', message='已被更新任务替代', finished_at=?
-		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action=?
-		AND state IN ('queued','preparing','running')`,
-		now, target.HostID, target.SourceID, target.AppID, target.Action); err != nil {
+		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND %s
+		AND state IN (%s)`, actionFilter, states)
+	updateArgs := []any{now, target.HostID, target.SourceID, target.AppID}
+	if !nativeAgent {
+		updateArgs = append(updateArgs, target.Action)
+	}
+	if _, err := tx.ExecContext(ctx, updateQuery, updateArgs...); err != nil {
 		return err
 	}
 	for _, parentID := range parentIDs {

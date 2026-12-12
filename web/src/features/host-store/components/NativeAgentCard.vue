@@ -20,6 +20,7 @@ const props = defineProps<{
   maintenance: AgentMaintenanceState | null
   busy: boolean
   canUpdate: boolean
+  canForceUpdate: boolean
 }>()
 
 const emit = defineEmits<{
@@ -145,7 +146,7 @@ async function showInstallCommand() {
       <el-button size="small" :disabled="!connected || !!maintenance || busy" @click="openDriverSettings">
         <el-icon><Setting /></el-icon>设置
       </el-button>
-      <el-button size="small" type="warning" :disabled="!canUpdate"
+      <el-button size="small" type="warning" :disabled="!canForceUpdate"
         @click="emit('update', 'force-update')"><el-icon><Lightning /></el-icon>强制更新</el-button>
     </div>
     <el-dialog v-model="settingsOpen" title="EasyHostAgent · Driver 设置" width="440px" append-to-body>

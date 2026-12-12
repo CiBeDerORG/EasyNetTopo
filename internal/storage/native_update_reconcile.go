@@ -11,7 +11,7 @@ const nativeUpdateCompletedMessage = "已由后续 Agent 更新完成（宿主�
 func (s *TaskStore) NativeUpdateNeedsReconcile(ctx context.Context, hostID string) (bool, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_tasks
-		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action='update'
+		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action IN ('update','force-update')
 		AND state IN ('running','interrupted')`, hostID, NativeAgentSourceID, NativeAgentAppID).Scan(&count)
 	return count > 0, err
 }
@@ -28,7 +28,7 @@ func (s *TaskStore) CompleteNativeUpdatesBefore(ctx context.Context, hostID stri
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT id,parent_id,created_at,started_at FROM execution_tasks
-		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action='update'
+		WHERE type='application' AND host_id=? AND source_id=? AND app_id=? AND action IN ('update','force-update')
 		AND state IN ('running','interrupted')`, hostID, NativeAgentSourceID, NativeAgentAppID)
 	if err != nil {
 		return 0, err

@@ -354,13 +354,21 @@ const agentCanUpdate = computed(() => {
   const task = currentAppTask(data.tasks.value, host.id, 'native', 'easyhostagent')
   return !agentUpdateBusy.value && !agentMaintenanceForHost.value && !taskActive(task) && task?.state !== 'interrupted'
 })
+// 强制更新必须能覆盖历史排队、执行中或中断的 Agent 更新任务；
+// 只要求 Agent 当前可连接，远端会负责停止旧维护任务。
+const agentCanForceUpdate = computed(() => {
+  const host = selectedHost.value
+  return !!host?.agent_id && !!snapshot.value?.agent_started_at &&
+    !snapshotError.value && !agentUpdateBusy.value
+})
 
 let confirmingAgentUpdate = false
 async function requestAgentUpdate(action: AgentUpdateAction) {
   const host = selectedHost.value
   const startedAt = snapshot.value?.agent_started_at
+  const canStart = () => action === 'force-update' ? agentCanForceUpdate.value : agentCanUpdate.value
   if (confirmingAgentUpdate) return
-  if (!host || !startedAt || !agentCanUpdate.value) {
+  if (!host || !startedAt || !canStart()) {
     ElMessage.warning('需先连接支持远程更新的 EasyHostAgent，并确认主机快照可用。')
     return
   }
@@ -369,8 +377,10 @@ async function requestAgentUpdate(action: AgentUpdateAction) {
   try {
     await ElMessageBox.confirm(
       '即将在主机「' + host.name + '」（' + host.endpoint + '）上执行 EasyHostAgent ' +
-      (action === 'force-update' ? '强制更新（重新下载并校验所配置 Release）' : '更新') +
-      '。系统会延迟启动独立更新任务并重启 Agent，期间短暂断联属正常现象。超过 10 分钟仍未观察到重启并重新连接，页面仅提示开发人员检查日志。是否继续？',
+      (action === 'force-update'
+        ? '强制更新（取消此前 EasyHostAgent 更新任务，包括中断任务；停止远端旧更新进程，并重新下载校验 Release）'
+        : '更新') +
+      '。系统会将本次操作写入持久化任务记录并重启 Agent，期间短暂断联属正常现象。超过 10 分钟仍未观察到重启并重新连接，页面会保留任务状态供排查。是否继续？',
       '确认更新 EasyHostAgent',
       { type: 'warning', confirmButtonText: '发送更新指令', cancelButtonText: '取消' }
     )
@@ -379,11 +389,12 @@ async function requestAgentUpdate(action: AgentUpdateAction) {
   } finally {
     confirmingAgentUpdate = false
   }
-  if (contextVersion !== hostContextVersion || !agentCanUpdate.value) return
+  if (contextVersion !== hostContextVersion || !canStart()) return
   agentUpdateBusy.value = true
   try {
     const response = await queueNativeAgentUpdate(host.id, action)
-    if (response.state !== 'queued') throw new Error('更新任务未得到 Agent 确认')
+    if (response.state !== 'queued') throw new Error('更新任务未成功入队')
+    await data.tasksQuery.refetch()
     if (upgradeDeadline) clearTimeout(upgradeDeadline)
     agentMaintenance.value = { hostId: host.id, action, state: 'waiting', startedAt }
     upgradeDeadline = setTimeout(() => {
@@ -393,7 +404,9 @@ async function requestAgentUpdate(action: AgentUpdateAction) {
       }
       upgradeDeadline = null
     }, 10 * 60 * 1000)
-    ElMessage.info('更新指令已受理。Agent 将自动重启，短暂断联不视为失败。')
+    ElMessage.info(action === 'force-update'
+      ? '强制更新任务已入队，旧的 Agent 更新任务已被本次任务替代。'
+      : '更新任务已入队。Agent 将自动重启，短暂断联不视为失败。')
   } catch (error) {
     ElMessage.error('发送 EasyHostAgent 更新指令失败：' + errorMessage(error))
   } finally {
@@ -1085,6 +1098,7 @@ async function logout() {
           :agent-maintenance="agentMaintenanceForHost"
           :agent-update-busy="agentUpdateBusy"
           :agent-can-update="agentCanUpdate"
+          :agent-can-force-update="agentCanForceUpdate"
           @settings="sourceSettingsOpen = true"
           @agent-update="requestAgentUpdate"
           @filter-change="ui.appFilter = $event"

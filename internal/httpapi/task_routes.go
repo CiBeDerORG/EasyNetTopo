@@ -222,7 +222,7 @@ func resolveTargets(req []hookTarget, registered []storage.Host, apps []storage.
 		if item.ServiceName == storage.NativeAgentAppID {
 			targets = append(targets, storage.TaskTarget{
 				HostID: host.ID, SourceID: storage.NativeAgentSourceID,
-				AppID: storage.NativeAgentAppID, Action: "update",
+				AppID: storage.NativeAgentAppID, Action: "force-update",
 			})
 			continue
 		}

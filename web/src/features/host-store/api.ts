@@ -31,7 +31,7 @@ export function pairHost(id: string, payload: { agent_id: string; spki_sha256: s
   return apiRequest<Host>('/api/v1/hosts/' + encodeURIComponent(id) + '/pair', { method: 'POST', body: payload })
 }
 export function queueNativeAgentUpdate(id: string, action: 'update' | 'force-update') {
-  return apiRequest<{ state: 'queued'; action: string }>(
+  return apiRequest<{ state: 'queued'; action: string; accepted?: boolean; tasks?: ExecutionTask[] }>(
     '/api/v1/hosts/' + encodeURIComponent(id) + '/agent/' + action,
     { method: 'POST' }
   )

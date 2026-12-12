@@ -360,6 +360,66 @@ func TestInterruptedTaskIsNotAutomaticallySuperseded(t *testing.T) {
 	}
 }
 
+func TestForceUpdateSupersedesInterruptedNativeAgentTasks(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "native-force-latest.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store, err := NewTaskStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := TaskTarget{HostID: "A", SourceID: NativeAgentSourceID, AppID: NativeAgentAppID, Action: "update"}
+	oldRows, err := store.Enqueue(ctx, "manual", []TaskTarget{target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := oldRows[1]
+	if err := store.SetState(ctx, old, "running", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetState(ctx, old, "interrupted", "旧更新结果未知"); err != nil {
+		t.Fatal(err)
+	}
+
+	target.Action = "force-update"
+	replacementRows, err := store.Enqueue(ctx, "manual", []TaskTarget{target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := replacementRows[1]
+	current, err := store.Get(ctx, old.ID)
+	if err != nil || current.State != "cancelled" {
+		t.Fatalf("强制更新必须取消旧中断任务：%+v %v", current, err)
+	}
+	if err := store.SetState(ctx, old, "succeeded", "旧 Worker 延迟返回"); err != ErrTaskSuperseded {
+		t.Fatalf("旧 Worker 不得覆盖被替代任务，得到 %v", err)
+	}
+
+	// 第二次强制更新也必须能替换上一轮强制更新留下的中断任务。
+	if err := store.SetState(ctx, replacement, "running", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetState(ctx, replacement, "interrupted", "上一轮强制更新未确认"); err != nil {
+		t.Fatal(err)
+	}
+	latestRows, err := store.Enqueue(ctx, "manual", []TaskTarget{target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := latestRows[1]
+	replaced, err := store.Get(ctx, replacement.ID)
+	if err != nil || replaced.State != "cancelled" {
+		t.Fatalf("新强制更新必须取消上一轮强制更新：%+v %v", replaced, err)
+	}
+	next, ok, err := store.Next(ctx, "A")
+	if err != nil || !ok || next.ID != latest.ID {
+		t.Fatalf("旧中断任务不应继续阻塞最新强制更新：%+v %v %v", next, ok, err)
+	}
+}
+
 func TestLegacyTaskStateSchemaMigratesToCancelled(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(filepath.Join(t.TempDir(), "legacy-task-schema.db"))
