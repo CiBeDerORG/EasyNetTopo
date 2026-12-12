@@ -419,8 +419,8 @@ func updateParentSummary(ctx context.Context, tx *sql.Tx, parentID, now string) 
 	return err
 }
 
-// 新任务只替换同一主机、同一应用源和 app_id 的未结束更新任务。
-// interrupted 不会自动取消：远端执行结果未知时，仍必须保留主机安全阻塞。
+// 新任务只替换同一主机、同一应用源和 app_id 的更新任务。
+// 普通更新保留 interrupted 安全阻塞；原生 Agent force-update 会先取消旧远端任务，再解除其阻塞。
 func cancelSupersededTasks(ctx context.Context, tx *sql.Tx, target TaskTarget, now string) error {
 	nativeAgent := target.SourceID == NativeAgentSourceID && target.AppID == NativeAgentAppID
 	actionFilter := "action=?"
